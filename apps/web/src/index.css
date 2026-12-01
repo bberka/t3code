@@ -2756,3 +2756,33 @@ code {
 .messages-timeline-scroll:focus-visible {
   outline: none;
 }
+
+/* Roomy widths: let the model picker, its trigger and its effort header grow and wrap, so long
+   model names stay readable instead of being shortened or clipped. */
+@media (min-width: 640px) {
+  [data-model-picker-content] {
+    max-width: min(34rem, calc(100vw - 15rem)) !important;
+  }
+
+  [data-chat-provider-model-picker-label] {
+    max-width: min(26rem, 50vw) !important;
+  }
+
+  [data-model-picker-effort] > div:first-child > div {
+    height: auto !important;
+    flex-wrap: wrap !important;
+    row-gap: 0 !important;
+  }
+
+  [data-model-picker-effort] > div:first-child > div > span:last-child {
+    margin-inline-start: 0 !important;
+    max-width: 100% !important;
+    overflow: visible !important;
+    text-overflow: clip !important;
+    white-space: normal !important;
+  }
+
+  .composer-tiptap {
+    max-height: min(24rem, 40vh) !important;
+  }
+}
