@@ -15,6 +15,7 @@ import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
 import {
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
+  AuthTerminalOperateScope,
   EnvironmentAuthorizationError,
   EnvironmentId,
   type ScopedThreadRef,
@@ -37,6 +38,7 @@ import { isScratchProject } from "@t3tools/client-runtime/state/projects";
 import { orchestrationEnvironment } from "../state/orchestration";
 import { projectEnvironment } from "../state/projects";
 import { threadEnvironment } from "../state/threads";
+import { terminalEnvironment } from "../state/terminal";
 import { vcsEnvironment } from "../state/vcs";
 import { useNewThreadHandler } from "./useHandleNewThread";
 import {
@@ -418,9 +420,13 @@ export function useThreadActions() {
   const refreshVcsStatus = useAtomCommand(vcsEnvironment.refreshStatus, {
     reportFailure: false,
   });
+  const closeTerminalCommand = useAtomCommand(terminalEnvironment.close, {
+    reportFailure: false,
+  });
   const sidebarThreadSortOrder = useClientSettings((settings) => settings.sidebarThreadSortOrder);
   const confirmThreadDelete = useClientSettings((settings) => settings.confirmThreadDelete);
   const confirmThreadUnpin = useClientSettings((settings) => settings.confirmThreadUnpin);
+  const closeTerminalsOnSettle = useClientSettings((settings) => settings.closeTerminalsOnSettle);
   const clearComposerDraftForThread = useComposerDraftStore((store) => store.clearDraftThread);
   const clearProjectDraftThreadById = useComposerDraftStore(
     (store) => store.clearProjectDraftThreadById,
@@ -1002,6 +1008,18 @@ export function useThreadActions() {
     return result;
   };
 
+  /** Settling drops the thread's terminals and the processes still running in them. */
+  const closeThreadTerminals = async (target: ScopedThreadRef) => {
+    if (readEnvironmentScope(target.environmentId, AuthTerminalOperateScope)) {
+      // No terminalId closes every session for the thread; deleteHistory drops their scrollback.
+      await closeTerminalCommand({
+        environmentId: target.environmentId,
+        input: { threadId: target.threadId, deleteHistory: true },
+      });
+    }
+    clearTerminalUiState(target);
+  };
+
   const settleThread = async (target: ScopedThreadRef) => {
     if (!readEnvironmentServerConfigLoaded(target.environmentId)) {
       return AsyncResult.failure(
@@ -1029,6 +1047,9 @@ export function useThreadActions() {
     if (result._tag !== "Success") {
       action.finish();
       return result;
+    }
+    if (closeTerminalsOnSettle) {
+      await closeThreadTerminals(target);
     }
     if (wokeAt !== null) {
       markThreadVisited(scopedThreadKey(target), wokeAt);
