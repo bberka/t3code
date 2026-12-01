@@ -1191,6 +1191,12 @@ const SETTINGS_ROWS = [
     searchTerms: ["ask before delete stop process shell console history"],
   },
   {
+    id: "close-terminals-on-settle",
+    title: msg("Close terminals on settle"),
+    to: "/settings/general",
+    searchTerms: [msg("settle kill stop running terminal shell console processes")],
+  },
+  {
     id: "quit-confirmation",
     title: msg("Quit shortcut"),
     to: "/settings/general",
