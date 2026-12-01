@@ -1,3 +1,4 @@
+import { ProviderDriverKind, type HttpQuotaAccount } from "@t3tools/contracts";
 import {
   CHATGPT_USAGE_URL,
   collectHttpQuotaSources,
@@ -681,6 +682,140 @@ function PoolSection({ pool, now }: { readonly pool: LimitPool; readonly now: nu
   );
 }
 
+const QUOTA_BACKEND_LABELS: Readonly<Record<string, string>> = {
+  deepseek: "DeepSeek",
+  opencode: "OpenCode",
+  "opencode-go": "OpenCode",
+  agy: "Antigravity",
+};
+
+const QUOTA_BACKEND_DRIVERS: Readonly<Record<string, ProviderDriverKind>> = {
+  opencode: ProviderDriverKind.make("opencode"),
+  "opencode-go": ProviderDriverKind.make("opencode"),
+  agy: ProviderDriverKind.make("antigravity"),
+  claude: ProviderDriverKind.make("claudeAgent"),
+  codex: ProviderDriverKind.make("codex"),
+  grok: ProviderDriverKind.make("grok"),
+};
+
+function splitBalanceDetail(
+  detail: string,
+): { readonly primary: string; readonly unit: string } | null {
+  const usd = /^(\$[0-9,.]+)\s+([A-Z]{3})$/.exec(detail);
+  if (usd?.[1] && usd[2]) return { primary: usd[1], unit: usd[2] };
+  const other = /^([0-9,.]+)\s+([A-Z]{3})$/.exec(detail);
+  if (other?.[1] && other[2]) return { primary: other[1], unit: other[2] };
+  return null;
+}
+
+function QuotaAccountSection({
+  account,
+  now,
+}: {
+  readonly account: HttpQuotaAccount;
+  readonly now: number;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const backend = account.backend?.toLowerCase();
+  const driver = backend ? QUOTA_BACKEND_DRIVERS[backend] : undefined;
+  const heading =
+    (backend && QUOTA_BACKEND_LABELS[backend]) ||
+    (driver ? providerClients.get(driver)?.label : undefined) ||
+    account.label;
+  const details = account.details ?? [];
+  const balanceIndex = details.findIndex((detail) => splitBalanceDetail(detail) !== null);
+  const balance = balanceIndex >= 0 ? splitBalanceDetail(details[balanceIndex]!) : null;
+  const secondaryDetails = details.filter((_, index) => index !== balanceIndex);
+  const monogram = heading.slice(0, 2).toUpperCase();
+
+  return (
+    <section className="flex flex-col gap-3">
+      <h2 className="flex items-center gap-2 text-sm font-medium text-foreground">
+        {driver ? (
+          <ProviderInstanceIcon
+            driverKind={driver}
+            displayName={heading}
+            indicatorBackground="var(--background)"
+            className="size-5"
+            iconClassName="size-4 text-foreground/80"
+          />
+        ) : (
+          <span className="inline-flex size-5 items-center justify-center rounded text-2xs font-medium text-muted-foreground">
+            {monogram}
+          </span>
+        )}
+        <span>{heading}</span>
+        {account.badge ? (
+          <span className="text-xs font-normal text-muted-foreground">· {account.badge}</span>
+        ) : null}
+      </h2>
+      {account.windows.length > 0 ? (
+        account.windows.map((window) => {
+          const remaining = remainingPercent(window);
+          const reset = formatResetsIn(window, now, m);
+          return (
+            <div
+              key={window.id}
+              className="grid items-center gap-x-6 gap-y-3 rounded-lg border border-border/60 p-4 md:grid-cols-[11rem_minmax(0,1fr)]"
+            >
+              <div className="flex flex-col gap-1">
+                <span className="text-sm font-medium text-foreground">{window.label}</span>
+                <span className="flex items-baseline gap-2">
+                  <span className="text-3xl font-semibold text-foreground tabular-nums">
+                    {remaining}%
+                  </span>
+                  <span className="text-sm text-muted-foreground">
+                    <T context="remaining usage percentage">left</T>
+                  </span>
+                </span>
+              </div>
+              <div className="relative h-8 overflow-hidden rounded-md border border-border/60 bg-muted/30">
+                <div className="h-full bg-foreground/25" style={{ width: `${remaining}%` }} />
+                {reset ? (
+                  <span className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded bg-background/80 px-1.5 py-0.5 text-2xs text-muted-foreground tabular-nums">
+                    ↻ {reset.replace(/^resets in\s+/i, "")}
+                  </span>
+                ) : null}
+              </div>
+            </div>
+          );
+        })
+      ) : (
+        <div className="grid items-center gap-x-6 gap-y-3 rounded-lg border border-border/60 p-4 md:grid-cols-[11rem_minmax(0,1fr)]">
+          <div className="flex flex-col gap-1">
+            <span className="text-sm font-medium text-foreground">
+              {balance ? gt("Balance") : gt("Local usage")}
+            </span>
+            {balance ? (
+              <span className="flex items-baseline gap-2">
+                <span className="text-3xl font-semibold text-foreground tabular-nums">
+                  {balance.primary}
+                </span>
+                <span className="text-sm text-muted-foreground">{balance.unit}</span>
+              </span>
+            ) : (
+              <span className="text-2xl font-semibold text-foreground tabular-nums">
+                {account.badge === "local" ? gt("Free") : (account.badge ?? gt("Tracked"))}
+              </span>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1.5 rounded-md border border-border/50 bg-muted/20 px-4 py-3 text-xs text-muted-foreground tabular-nums">
+            <div className="flex flex-wrap items-center gap-x-6 gap-y-1">
+              {secondaryDetails.map((detail) => (
+                <span key={detail}>{detail}</span>
+              ))}
+            </div>
+            {account.label !== heading ? (
+              <span className="text-muted-foreground/70">{account.label}</span>
+            ) : null}
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
 export function UsageLimitsPooled({
   presentations,
   now,
@@ -726,70 +861,11 @@ export function UsageLimitsPooled({
           ) : null
         }
       </Popover>
-      {quotaSources.map((source) => (
-        <section key={source.key} className="space-y-3 rounded-xl border p-4">
-          <h2 className="text-sm font-medium">{source.label}</h2>
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-            {source.quotaAccounts?.map((account) => (
-              <div key={account.id} className="space-y-2 rounded-lg border bg-card/40 p-3">
-                <div className="flex items-center justify-between gap-2">
-                  <h3 className="truncate text-sm font-medium">{account.label}</h3>
-                  {account.badge ? (
-                    <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-2xs text-muted-foreground">
-                      {account.badge}
-                    </span>
-                  ) : null}
-                </div>
-                {account.windows.map((window) => {
-                  const remaining = remainingPercent(window);
-                  const reset = formatResetsIn(window, now, m);
-                  return (
-                    <div key={window.id} className="space-y-1">
-                      <div className="flex justify-between gap-3 text-xs text-muted-foreground">
-                        <span className="truncate">{window.label}</span>
-                        <span className="shrink-0">
-                          {gt("{remaining}% left", { remaining })}
-                          {reset ? ` · ${reset}` : ""}
-                        </span>
-                      </div>
-                      <div className="bg-muted h-1.5 w-full overflow-hidden rounded-full">
-                        <div
-                          className={cn(
-                            "h-full rounded-full",
-                            remaining > 30
-                              ? "bg-success"
-                              : remaining > 10
-                                ? "bg-warning"
-                                : "bg-destructive",
-                          )}
-                          style={{ width: `${remaining}%` }}
-                        />
-                      </div>
-                    </div>
-                  );
-                })}
-                {account.details?.length ? (
-                  <div className="space-y-0.5">
-                    {account.details.map((detail) => (
-                      <p
-                        key={detail}
-                        className={cn(
-                          "tabular-nums",
-                          detail.startsWith("$") || /\s[A-Z]{3}$/.test(detail)
-                            ? "text-foreground text-sm font-medium"
-                            : "text-xs text-muted-foreground",
-                        )}
-                      >
-                        {detail}
-                      </p>
-                    ))}
-                  </div>
-                ) : null}
-              </div>
-            ))}
-          </div>
-        </section>
-      ))}
+      {quotaSources.flatMap((source) =>
+        (source.quotaAccounts ?? []).map((account) => (
+          <QuotaAccountSection key={`${source.key}:${account.id}`} account={account} now={now} />
+        )),
+      )}
       {externalLinks.map((link) => (
         <section
           key={link.url}

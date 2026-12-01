@@ -6,10 +6,11 @@ import {
   type ServerProviderUsageWindow,
   type UsageLimitSourceConsumeResetCreditInput,
   type ProviderConsumeResetCreditResult,
-  type ProviderDriverKind,
+  ProviderDriverKind,
   type ServerSettings,
   UsageLimitSourceConfig,
   settingsSecretLiteral,
+  type UsageLimitSourceAccount,
   type UsageLimitSourceId,
   type UsageLimitSourceSnapshot,
 } from "@t3tools/contracts";
@@ -188,6 +189,30 @@ const APX_BACKEND_OF_DRIVER: Readonly<Record<string, string>> = {
   grok: "grok",
 };
 
+const APX_DRIVER_OF_BACKEND: Readonly<Record<string, string>> = {
+  agy: "antigravity",
+  "opencode-go": "opencode",
+  opencode: "opencode",
+  codex: "codex",
+  claude: "claudeAgent",
+  grok: "grok",
+  xai: "grok",
+};
+
+function apxDriverOf(backend: string): ProviderDriverKind | null {
+  const mapped =
+    APX_DRIVER_OF_BACKEND[backend] ?? backend.toLowerCase().replace(/[^a-z0-9-]+/g, "-");
+  return /^[a-z0-9][a-z0-9-]*$/i.test(mapped) ? ProviderDriverKind.make(mapped) : null;
+}
+
+function apxWindowId(label: string, fallbackIndex: number): string {
+  const slug = label
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return slug || `w${fallbackIndex + 1}`;
+}
+
 function apxQuotaUrl(rawUrl: string): string | null {
   try {
     const base = new URL(rawUrl);
@@ -228,8 +253,8 @@ function formatTokenCount(tokens: number): string {
   return String(Math.round(tokens));
 }
 
-function apxQuotaAccount(account: ApxQuotaAccount, index: number): HttpQuotaAccount {
-  const windows: Array<HttpQuotaAccount["windows"][number]> = [];
+function apxWindowsOf(account: ApxQuotaAccount): Array<ServerProviderUsageWindow> {
+  const windows: Array<ServerProviderUsageWindow> = [];
   const push = (window: ApxQuotaWindow | null | undefined, scope: string | undefined) => {
     if (!window) return;
     const base = window.label?.trim() || "Limit";
@@ -247,12 +272,19 @@ function apxQuotaAccount(account: ApxQuotaAccount, index: number): HttpQuotaAcco
       ),
     );
     const resetsAt = apxResetAt(window.resets_at);
+    const windowDurationMins =
+      typeof window.window_mins === "number" &&
+      Number.isFinite(window.window_mins) &&
+      window.window_mins > 0
+        ? Math.round(window.window_mins)
+        : undefined;
     windows.push({
-      id: `w${windows.length + 1}`,
+      id: apxWindowId(label, windows.length),
       kind: apxWindowKind(label, window.window_mins),
       label,
       usedPercent,
       ...(resetsAt ? { resetsAt } : {}),
+      ...(windowDurationMins !== undefined ? { windowDurationMins } : {}),
     });
   };
   const groups = (account.groups ?? []).filter((group) => group.primary || group.secondary);
@@ -265,24 +297,49 @@ function apxQuotaAccount(account: ApxQuotaAccount, index: number): HttpQuotaAcco
     push(account.primary, undefined);
     push(account.secondary, undefined);
   }
+  return windows;
+}
 
+function apxPooledAccount(
+  account: ApxQuotaAccount,
+  backend: string,
+  windows: ReadonlyArray<ServerProviderUsageWindow>,
+  checkedAt: string,
+  index: number,
+): UsageLimitSourceAccount | null {
+  const driver = apxDriverOf(backend);
+  if (!driver) return null;
+  const id = account.account_id.trim() || `apx-${index + 1}`;
+  const email = account.account_name?.trim() || id;
+  const plan = account.plan_type?.trim();
+  return {
+    id,
+    driver,
+    email,
+    ...(plan ? { plan } : {}),
+    usageLimits: {
+      checkedAt,
+      windows,
+    },
+  };
+}
+
+function apxQuotaAccount(account: ApxQuotaAccount, index: number): HttpQuotaAccount {
   const balances = account.balances ?? [];
   const details: string[] = balances.map((balance) => {
     const amount = (typeof balance.amount === "number" ? balance.amount : 0).toFixed(2);
     const currency = balance.currency?.trim() ?? "";
     return !currency || currency === "USD" ? `$${amount} USD` : `${amount} ${currency}`;
   });
-  const credits = account.credits?.trim();
+  // APX mirrors balances into `credits` as "bal: 1.48 USD"; avoid repeating it when balances exist.
+  const credits = balances.length === 0 ? account.credits?.trim() : undefined;
   if (credits) details.push(credits);
   const req5h = account.local_5h_reqs ?? 0;
   const req7d = account.local_7d_reqs ?? 0;
   const tok5h = account.tokens_5h ?? 0;
   const tok7d = account.tokens_7d ?? 0;
-  // Show local rolling counts for balance/local-tracked accounts (even at 0 so free/local accounts aren't blank).
-  if (windows.length === 0 || balances.length > 0) {
-    details.push(`5h: ${req5h} req · ${formatTokenCount(tok5h)} tok`);
-    details.push(`7d: ${req7d} req · ${formatTokenCount(tok7d)} tok`);
-  }
+  details.push(`5h: ${req5h} req · ${formatTokenCount(tok5h)} tok`);
+  details.push(`7d: ${req7d} req · ${formatTokenCount(tok7d)} tok`);
   const failure = account.source === "unavailable" ? account.error?.trim() : undefined;
   if (failure) details.push(failure);
 
@@ -306,7 +363,7 @@ function apxQuotaAccount(account: ApxQuotaAccount, index: number): HttpQuotaAcco
     ...(backend ? { backend } : {}),
     ...(badge ? { badge } : {}),
     ...(details.length > 0 ? { details } : {}),
-    windows,
+    windows: [],
   };
 }
 
@@ -429,19 +486,30 @@ export const make = Effect.gen(function* () {
         return backend && !account.usageLimits.unavailable ? [backend] : [];
       }),
     );
-    const quotaAccounts = apxAccounts.flatMap((account, index) => {
+    const pooledApxAccounts: Array<UsageLimitSourceAccount> = [];
+    const quotaAccounts: Array<HttpQuotaAccount> = [];
+    const apxCoveredBackends = new Set<string>();
+    for (const [index, account] of apxAccounts.entries()) {
       const backend = account.backend?.trim();
-      return backend && !coveredBackends.has(backend) ? [apxQuotaAccount(account, index)] : [];
-    });
-    const quotaBackends = new Set(
-      quotaAccounts.flatMap((account) => (account.backend ? [account.backend] : [])),
-    );
+      if (!backend || coveredBackends.has(backend)) continue;
+      const windows = apxWindowsOf(account);
+      if (windows.length > 0) {
+        const pooled = apxPooledAccount(account, backend, windows, checkedAt, index);
+        if (pooled) {
+          pooledApxAccounts.push(pooled);
+          apxCoveredBackends.add(backend);
+          continue;
+        }
+      }
+      quotaAccounts.push(apxQuotaAccount(account, index));
+      apxCoveredBackends.add(backend);
+    }
     const remainingUnread = unreadProviders.filter(
-      (provider) => !quotaBackends.has(apxBackendOf(provider)),
+      (provider) => !apxCoveredBackends.has(apxBackendOf(provider)),
     );
     return {
       ...base,
-      accounts: accounts.success.accounts,
+      accounts: [...accounts.success.accounts, ...pooledApxAccounts],
       ...(quotaAccounts.length > 0 ? { quotaAccounts } : {}),
       ...(remainingUnread.length > 0 ? { unreadProviders: remainingUnread } : {}),
     };
