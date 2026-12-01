@@ -27,6 +27,11 @@ const ICON_PATHS: Record<string, ReadonlyArray<{ tag: string; attrs: Record<stri
     { tag: "path", attrs: { d: "M12 6v6l4 2" } },
     { tag: "circle", attrs: { cx: "12", cy: "12", r: "10" } },
   ],
+  "external-link": [
+    { tag: "path", attrs: { d: "M15 3h6v6" } },
+    { tag: "path", attrs: { d: "M10 14 21 3" } },
+    { tag: "path", attrs: { d: "M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" } },
+  ],
   pencil: [
     {
       tag: "path",
@@ -188,11 +193,58 @@ const ICON_PATHS: Record<string, ReadonlyArray<{ tag: string; attrs: Record<stri
   ],
 };
 
-function createIconElement(name: string, tone: "neutral" | "destructive"): SVGSVGElement | null {
+// A muted semantic tint keeps icons scannable without competing with the label text.
+type IconTone = "neutral" | "destructive" | "warning" | "success" | "info";
+
+const ICON_TONES: Record<string, IconTone> = {
+  archive: "warning",
+  pin: "warning",
+  "pin-off": "warning",
+  clock: "warning",
+  timer: "warning",
+  "circle-check": "success",
+  "message-square-plus": "info",
+  pencil: "info",
+  "refresh-cw": "info",
+  "external-link": "info",
+  trash: "destructive",
+};
+
+const ICON_TONE_STYLES: Record<IconTone, { className: string; color: string }> = {
+  neutral: {
+    className: "text-muted-foreground",
+    color: "var(--contrast-muted-foreground, color-mix(in srgb, currentColor 72%, transparent))",
+  },
+  destructive: {
+    className: "text-destructive-foreground",
+    color: "var(--destructive-foreground, var(--destructive))",
+  },
+  warning: {
+    className: "text-warning-foreground",
+    color: "var(--warning-foreground, var(--warning))",
+  },
+  success: {
+    className: "text-success-foreground",
+    color: "var(--success-foreground, var(--success))",
+  },
+  info: {
+    className: "text-info-foreground",
+    color: "var(--info-foreground, var(--info))",
+  },
+};
+
+/** The tint an item's icon takes: destructive items win, then the icon's own meaning. */
+function resolveIconTone(iconName: string, isDestructive: boolean): IconTone {
+  if (isDestructive) return "destructive";
+  return ICON_TONES[iconName] ?? "neutral";
+}
+
+function createIconElement(name: string, tone: IconTone): SVGSVGElement | null {
   const paths = ICON_PATHS[name];
   if (!paths || typeof document.createElementNS !== "function") {
     return null;
   }
+  const toneStyle = ICON_TONE_STYLES[tone];
   const svg = document.createElementNS(SVG_NS, "svg");
   svg.setAttribute("aria-hidden", "true");
   svg.setAttribute("xmlns", SVG_NS);
@@ -202,12 +254,9 @@ function createIconElement(name: string, tone: "neutral" | "destructive"): SVGSV
   svg.setAttribute("stroke-width", "2");
   svg.setAttribute("stroke-linecap", "round");
   svg.setAttribute("stroke-linejoin", "round");
-  svg.setAttribute(
-    "class",
-    tone === "destructive"
-      ? "size-4.5 shrink-0 sm:size-4"
-      : "size-4.5 shrink-0 text-muted-foreground sm:size-4",
-  );
+  svg.setAttribute("class", `size-4.5 shrink-0 sm:size-4 ${toneStyle.className}`);
+  svg.style.cssText = `width:1rem;height:1rem;flex-shrink:0;pointer-events:none;color:${toneStyle.color};`;
+  svg.dataset.menuIconTone = tone;
   for (const node of paths) {
     const child = document.createElementNS(SVG_NS, node.tag);
     for (const [key, value] of Object.entries(node.attrs)) {
@@ -465,9 +514,9 @@ export function showContextMenuFallback<T extends string>(
       for (const item of entries) {
         if (item.separatorBefore === true && inner.children.length > 0) {
           const separator = document.createElement("div");
-          separator.className = "mx-2 my-1 h-px bg-border";
+          separator.className = "mx-1.5 my-1.5 h-px bg-border";
           separator.style.cssText =
-            "height:1px;margin:0.25rem 0.5rem;background:var(--contrast-border);";
+            "height:1px;margin:0.375rem;background:var(--contrast-border, color-mix(in srgb, currentColor 18%, transparent));";
           separator.dataset.contextMenuSeparator = "true";
           separator.setAttribute("role", "separator");
           inner.appendChild(separator);
@@ -492,6 +541,10 @@ export function showContextMenuFallback<T extends string>(
         button.tabIndex = -1;
         button.setAttribute("role", "menuitem");
         button.setAttribute("aria-disabled", String(isDisabled));
+        // Themes and tests can target a single action by id and icon.
+        button.dataset.menuItemId = item.id;
+        button.dataset.menuIcon =
+          typeof item.icon === "string" ? item.icon : item.iconImage ? "icon-image" : "";
         const rowBase =
           "flex w-full cursor-default select-none items-center gap-2 rounded-sm px-2 py-1 text-left outline-none transition-colors sm:min-h-7 sm:text-sm min-h-8 text-base";
         button.className = isDisabled
@@ -530,7 +583,7 @@ export function showContextMenuFallback<T extends string>(
           image.className = "size-4.5 shrink-0 sm:size-4";
           button.appendChild(image);
         } else if (typeof item.icon === "string") {
-          const icon = createIconElement(item.icon, isLeafDestructive ? "destructive" : "neutral");
+          const icon = createIconElement(item.icon, resolveIconTone(item.icon, isLeafDestructive));
           if (icon) {
             button.appendChild(icon);
           }
