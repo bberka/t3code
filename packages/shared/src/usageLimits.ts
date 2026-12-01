@@ -323,7 +323,7 @@ export interface LimitAccount {
 export function collectHttpQuotaSources(presentations: Parameters<typeof collectLimitAccounts>[0]) {
   return [...presentations].flatMap(([environmentId, presentation]) =>
     (presentation.serverConfig?.usageLimitSources ?? []).flatMap((source) =>
-      source.kind === "http" && source.quotaAccounts?.length
+      source.quotaAccounts?.length
         ? [
             {
               ...source,
