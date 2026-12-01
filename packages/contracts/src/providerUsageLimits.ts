@@ -90,6 +90,12 @@ export const HttpQuotaAccount = Schema.Struct({
   id: TrimmedNonEmptyString,
   label: TrimmedNonEmptyString,
   providerInstanceId: Schema.optional(ProviderInstanceId),
+  /** The hub backend that serves the account, such as `deepseek` or `opencode-go`. */
+  backend: Schema.optional(TrimmedNonEmptyString),
+  /** A short state for the account, such as its plan, `balance`, or `local`. */
+  badge: Schema.optional(TrimmedNonEmptyString),
+  /** Balances and local usage that have no quota window of their own. */
+  details: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
   windows: Schema.Array(
     Schema.Struct({
       id: ServerProviderUsageWindow.fields.id,
@@ -100,6 +106,7 @@ export const HttpQuotaAccount = Schema.Struct({
     }),
   ),
 });
+export type HttpQuotaAccount = typeof HttpQuotaAccount.Type;
 
 export const HttpQuotaResponse = Schema.Struct({
   version: Schema.Literal(1),
