@@ -2,6 +2,8 @@ import {
   DEFAULT_PROVIDER_HEALTH_REFRESH_INTERVAL,
   HttpQuotaResponse,
   UsageLimitSourceError,
+  type HttpQuotaAccount,
+  type ServerProviderUsageWindow,
   type UsageLimitSourceConsumeResetCreditInput,
   type ProviderConsumeResetCreditResult,
   type ProviderDriverKind,
@@ -18,6 +20,7 @@ import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
@@ -167,6 +170,186 @@ function missingManagementKey(config: UsageLimitSourceConfig): string {
     : "Could not read the management key from its secret provider.";
 }
 
+/**
+ * AgentPassage (APX) hubs report every configured account on `/admin/quota`, which also covers the
+ * backends whose usage is a balance or local counts rather than a quota window.
+ */
+const ApxQuotaWindow = Schema.Struct({
+  label: Schema.optional(Schema.String),
+  used_percent: Schema.optional(Schema.Number),
+  left_percent: Schema.optional(Schema.Number),
+  window_mins: Schema.optional(Schema.Number),
+  resets_at: Schema.optional(Schema.NullOr(Schema.String)),
+});
+const ApxQuotaGroup = Schema.Struct({
+  id: Schema.optional(Schema.String),
+  name: Schema.optional(Schema.String),
+  primary: Schema.optional(Schema.NullOr(ApxQuotaWindow)),
+  secondary: Schema.optional(Schema.NullOr(ApxQuotaWindow)),
+});
+const ApxQuotaAccount = Schema.Struct({
+  account_id: Schema.String,
+  account_name: Schema.optional(Schema.String),
+  backend: Schema.optional(Schema.String),
+  source: Schema.optional(Schema.String),
+  plan_type: Schema.optional(Schema.String),
+  credits: Schema.optional(Schema.String),
+  balances: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        currency: Schema.optional(Schema.String),
+        amount: Schema.optional(Schema.Number),
+      }),
+    ),
+  ),
+  primary: Schema.optional(Schema.NullOr(ApxQuotaWindow)),
+  secondary: Schema.optional(Schema.NullOr(ApxQuotaWindow)),
+  groups: Schema.optional(Schema.Array(ApxQuotaGroup)),
+  local_5h_reqs: Schema.optional(Schema.Number),
+  local_7d_reqs: Schema.optional(Schema.Number),
+  tokens_5h: Schema.optional(Schema.Number),
+  tokens_7d: Schema.optional(Schema.Number),
+  error: Schema.optional(Schema.String),
+});
+const ApxQuota = Schema.Struct({ accounts: Schema.Array(ApxQuotaAccount) });
+type ApxQuotaAccount = typeof ApxQuotaAccount.Type;
+type ApxQuotaWindow = typeof ApxQuotaWindow.Type;
+const decodeApxQuota = Schema.decodeUnknownEffect(ApxQuota);
+
+/** APX calls the backend `grok` where a hub lists it as the `xai` auth-file provider. */
+function apxBackendOf(hubProvider: string): string {
+  return hubProvider === "xai" ? "grok" : hubProvider;
+}
+
+// The pooled read reports drivers, APX reports backends.
+const APX_BACKEND_OF_DRIVER: Readonly<Record<string, string>> = {
+  codex: "codex",
+  claudeAgent: "claude",
+  grok: "grok",
+};
+
+function apxQuotaUrl(rawUrl: string): string | null {
+  try {
+    const base = new URL(rawUrl);
+    // Users often paste the hub's web panel URL, which ends in management.html.
+    base.pathname = base.pathname.replace(/(\/management\.html)?\/?$/i, "/");
+    return new URL("admin/quota", base).toString();
+  } catch {
+    return null;
+  }
+}
+
+function apxWindowKind(
+  label: string,
+  windowMins: number | undefined,
+): ServerProviderUsageWindow["kind"] {
+  const mins = windowMins ?? 0;
+  if (mins >= 35_000) return "monthly";
+  if (mins >= 8_000) return "weekly";
+  if (mins > 0) return "session";
+  if (/month|30d/i.test(label)) return "monthly";
+  if (/week|7d/i.test(label)) return "weekly";
+  if (/5h|hour|session/i.test(label)) return "session";
+  return "other";
+}
+
+function apxResetAt(resetsAt: string | null | undefined): string | undefined {
+  const text = resetsAt?.trim();
+  if (!text) return undefined;
+  const parsed = DateTime.make(text);
+  // Go sends the zero time for a window that has no reset, which is not a real instant.
+  if (Option.isNone(parsed) || DateTime.toPartsUtc(parsed.value).year < 2000) return undefined;
+  return DateTime.formatIso(parsed.value);
+}
+
+function formatTokenCount(tokens: number): string {
+  if (tokens >= 1_000_000) return `${(tokens / 1_000_000).toFixed(1)}M`;
+  if (tokens >= 1_000) return `${(tokens / 1_000).toFixed(1)}k`;
+  return String(Math.round(tokens));
+}
+
+function apxQuotaAccount(account: ApxQuotaAccount, index: number): HttpQuotaAccount {
+  const windows: Array<HttpQuotaAccount["windows"][number]> = [];
+  const push = (window: ApxQuotaWindow | null | undefined, scope: string | undefined) => {
+    if (!window) return;
+    const base = window.label?.trim() || "Limit";
+    const name = scope?.trim();
+    const label = name && !base.startsWith(name) ? `${name} · ${base}` : base;
+    const usedPercent = Math.max(
+      0,
+      Math.min(
+        100,
+        typeof window.used_percent === "number"
+          ? window.used_percent
+          : typeof window.left_percent === "number"
+            ? 100 - window.left_percent
+            : 0,
+      ),
+    );
+    const resetsAt = apxResetAt(window.resets_at);
+    windows.push({
+      id: `w${windows.length + 1}`,
+      kind: apxWindowKind(label, window.window_mins),
+      label,
+      usedPercent,
+      ...(resetsAt ? { resetsAt } : {}),
+    });
+  };
+  const groups = (account.groups ?? []).filter((group) => group.primary || group.secondary);
+  if (groups.length > 0) {
+    for (const group of groups) {
+      push(group.primary, group.name ?? group.id);
+      push(group.secondary, group.name ?? group.id);
+    }
+  } else {
+    push(account.primary, undefined);
+    push(account.secondary, undefined);
+  }
+
+  const balances = account.balances ?? [];
+  const details: string[] = balances.map((balance) => {
+    const amount = (typeof balance.amount === "number" ? balance.amount : 0).toFixed(2);
+    const currency = balance.currency?.trim() ?? "";
+    return !currency || currency === "USD" ? `$${amount} USD` : `${amount} ${currency}`;
+  });
+  const credits = account.credits?.trim();
+  if (credits) details.push(credits);
+  const req5h = account.local_5h_reqs ?? 0;
+  const req7d = account.local_7d_reqs ?? 0;
+  const tok5h = account.tokens_5h ?? 0;
+  const tok7d = account.tokens_7d ?? 0;
+  // Show local rolling counts for balance/local-tracked accounts (even at 0 so free/local accounts aren't blank).
+  if (windows.length === 0 || balances.length > 0) {
+    details.push(`5h: ${req5h} req · ${formatTokenCount(tok5h)} tok`);
+    details.push(`7d: ${req7d} req · ${formatTokenCount(tok7d)} tok`);
+  }
+  const failure = account.source === "unavailable" ? account.error?.trim() : undefined;
+  if (failure) details.push(failure);
+
+  const plan = account.plan_type?.trim();
+  const badge =
+    plan ||
+    (balances.length > 0
+      ? "balance"
+      : account.source === "local-tracked"
+        ? "local"
+        : account.source === "local-budget"
+          ? "budget"
+          : account.source === "unavailable"
+            ? "unavailable"
+            : undefined);
+  const id = account.account_id.trim() || `apx-${index + 1}`;
+  const backend = account.backend?.trim();
+  return {
+    id,
+    label: account.account_name?.trim() || id,
+    ...(backend ? { backend } : {}),
+    ...(badge ? { badge } : {}),
+    ...(details.length > 0 ? { details } : {}),
+    windows,
+  };
+}
+
 /** @public */
 export const make = Effect.gen(function* () {
   const api = yield* makeCliproxyApi;
@@ -185,6 +368,31 @@ export const make = Effect.gen(function* () {
     PubSub.unbounded<ReadonlyArray<UsageLimitSourceSnapshot>>(),
     PubSub.shutdown,
   );
+
+  // Hubs that are not AgentPassage lack the endpoint, so a refused read changes nothing.
+  const readApxQuota = Effect.fn("UsageLimitSources.readApxQuota")(function* (
+    config: UsageLimitSourceConfig,
+    managementKey: string,
+  ) {
+    const url = apxQuotaUrl(config.url);
+    if (!url) return null;
+    const result = yield* http
+      .execute(
+        HttpClientRequest.get(url).pipe(
+          HttpClientRequest.setHeader("Accept", "application/json"),
+          HttpClientRequest.setHeader("Authorization", `Bearer ${managementKey}`),
+        ),
+      )
+      .pipe(
+        Effect.flatMap(HttpClientResponse.filterStatusOk),
+        Effect.flatMap((response) => response.json),
+        Effect.flatMap(decodeApxQuota),
+        Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" }),
+        Effect.timeout("5 seconds"),
+        Effect.result,
+      );
+    return result._tag === "Success" ? result.success.accounts : null;
+  });
 
   const readSource = Effect.fn("UsageLimitSources.readSource")(function* (
     id: UsageLimitSourceId,
@@ -252,10 +460,39 @@ export const make = Effect.gen(function* () {
       return { ...base, accounts: [], error: accounts.failure.detail };
     }
     const { unreadProviders } = accounts.success;
+    const needsApxQuota =
+      unreadProviders.length > 0 ||
+      accounts.success.accounts.some((account) => account.usageLimits.unavailable !== undefined);
+    const apxAccounts = needsApxQuota ? yield* readApxQuota(config, managementKey) : null;
+    if (!apxAccounts) {
+      return {
+        ...base,
+        accounts: accounts.success.accounts,
+        ...(unreadProviders.length > 0 ? { unreadProviders } : {}),
+      };
+    }
+    // The pooled bars already show a backend the hub read, so only the others need a row of their own.
+    const coveredBackends = new Set(
+      accounts.success.accounts.flatMap((account) => {
+        const backend = APX_BACKEND_OF_DRIVER[account.driver];
+        return backend && !account.usageLimits.unavailable ? [backend] : [];
+      }),
+    );
+    const quotaAccounts = apxAccounts.flatMap((account, index) => {
+      const backend = account.backend?.trim();
+      return backend && !coveredBackends.has(backend) ? [apxQuotaAccount(account, index)] : [];
+    });
+    const quotaBackends = new Set(
+      quotaAccounts.flatMap((account) => (account.backend ? [account.backend] : [])),
+    );
+    const remainingUnread = unreadProviders.filter(
+      (provider) => !quotaBackends.has(apxBackendOf(provider)),
+    );
     return {
       ...base,
       accounts: accounts.success.accounts,
-      ...(unreadProviders.length > 0 ? { unreadProviders } : {}),
+      ...(quotaAccounts.length > 0 ? { quotaAccounts } : {}),
+      ...(remainingUnread.length > 0 ? { unreadProviders: remainingUnread } : {}),
     };
   });
 

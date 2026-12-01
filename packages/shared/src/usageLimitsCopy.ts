@@ -112,10 +112,7 @@ export function collectLimitNotices(
             msg`${{ source: label(environmentLabel, source.label) }}: No Codex, Claude, or Grok accounts. Skipped ${{ providers: source.unreadProviders.join(", ") }}.`,
           ),
         );
-      } else if (
-        (source.kind === "http" ? (source.quotaAccounts?.length ?? 0) : source.accounts.length) ===
-        0
-      ) {
+      } else if (source.accounts.length + (source.quotaAccounts?.length ?? 0) === 0) {
         notices.add(
           resolve(msg`${{ source: label(environmentLabel, source.label) }}: No accounts reported.`),
         );

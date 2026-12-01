@@ -729,26 +729,65 @@ export function UsageLimitsPooled({
       {quotaSources.map((source) => (
         <section key={source.key} className="space-y-3 rounded-xl border p-4">
           <h2 className="text-sm font-medium">{source.label}</h2>
-          {source.quotaAccounts?.map((account) => (
-            <div key={account.id} className="space-y-1">
-              <h3 className="text-sm font-medium">{account.label}</h3>
-              {account.windows.map((window) => {
-                const reset = formatResetsIn(window, now, m);
-                return (
-                  <div
-                    key={window.id}
-                    className="flex justify-between gap-3 text-sm text-muted-foreground"
-                  >
-                    <span>{window.label}</span>
-                    <span>
-                      {gt`${{ remaining: remainingPercent(window) }}% left`}
-                      {reset ? ` · ${reset}` : ""}
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            {source.quotaAccounts?.map((account) => (
+              <div key={account.id} className="space-y-2 rounded-lg border bg-card/40 p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="truncate text-sm font-medium">{account.label}</h3>
+                  {account.badge ? (
+                    <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-2xs text-muted-foreground">
+                      {account.badge}
                     </span>
+                  ) : null}
+                </div>
+                {account.windows.map((window) => {
+                  const remaining = remainingPercent(window);
+                  const reset = formatResetsIn(window, now, m);
+                  return (
+                    <div key={window.id} className="space-y-1">
+                      <div className="flex justify-between gap-3 text-xs text-muted-foreground">
+                        <span className="truncate">{window.label}</span>
+                        <span className="shrink-0">
+                          {gt("{remaining}% left", { remaining })}
+                          {reset ? ` · ${reset}` : ""}
+                        </span>
+                      </div>
+                      <div className="bg-muted h-1.5 w-full overflow-hidden rounded-full">
+                        <div
+                          className={cn(
+                            "h-full rounded-full",
+                            remaining > 30
+                              ? "bg-success"
+                              : remaining > 10
+                                ? "bg-warning"
+                                : "bg-destructive",
+                          )}
+                          style={{ width: `${remaining}%` }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+                {account.details?.length ? (
+                  <div className="space-y-0.5">
+                    {account.details.map((detail) => (
+                      <p
+                        key={detail}
+                        className={cn(
+                          "tabular-nums",
+                          detail.startsWith("$") || /\s[A-Z]{3}$/.test(detail)
+                            ? "text-foreground text-sm font-medium"
+                            : "text-xs text-muted-foreground",
+                        )}
+                      >
+                        {detail}
+                      </p>
+                    ))}
                   </div>
-                );
-              })}
-            </div>
-          ))}
+                ) : null}
+              </div>
+            ))}
+          </div>
         </section>
       ))}
       {externalLinks.map((link) => (
