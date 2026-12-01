@@ -10,6 +10,7 @@ export type ThreadActionMenuId =
   | "filter-by-project"
   | "turn-into-project"
   | "project-settings"
+  | "open-github"
   | "pin"
   | "unpin"
   | "settle"
@@ -132,6 +133,8 @@ export interface ThreadActionMenuState {
   readonly canMoveWorkspace?: boolean;
   /** A No project thread with its own folder, on a server that can promote it. */
   readonly canTurnIntoProject?: boolean;
+  /** The thread's project has a GitHub remote URL that can be opened in the browser. */
+  readonly canOpenGitHub?: boolean;
 }
 
 /** Local navigation, read markers, and copying remain available to read-only clients. */
@@ -140,6 +143,7 @@ export function threadActionRequiresOperate(action: ThreadActionMenuId): boolean
     "find",
     "new-thread-on-branch",
     "project-settings",
+    "open-github",
     "mark-unread",
     "share-guest",
     "copy",
@@ -346,6 +350,15 @@ export function buildThreadActionMenuItems(
       ],
     },
     { id: "project-settings", label: resolve(msg("Project settings")), icon: "settings" },
+    ...(state.canOpenGitHub
+      ? [
+          {
+            id: "open-github" as const,
+            label: resolve(msg("Open in GitHub")),
+            icon: "external-link",
+          },
+        ]
+      : []),
     {
       id: "archive",
       label: resolve(msg("Archive thread")),
