@@ -660,6 +660,9 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.confirmThreadDelete !== DEFAULT_UNIFIED_SETTINGS.confirmThreadDelete
       ? [gt`Delete confirmation`]
       : []),
+    ...(settings.closeTerminalsOnSettle !== DEFAULT_UNIFIED_SETTINGS.closeTerminalsOnSettle
+      ? [gt`Close terminals on settle`]
+      : []),
     ...(settings.confirmQuit !== DEFAULT_UNIFIED_SETTINGS.confirmQuit ? [gt`Quit shortcut`] : []),
     ...(isTextGenerationModelDirty ? [gt`Text generation model`] : []),
     ...(settings.threadTitleInstructions !== DEFAULT_UNIFIED_SETTINGS.threadTitleInstructions
@@ -776,6 +779,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       confirmTerminalClose: DEFAULT_UNIFIED_SETTINGS.confirmTerminalClose,
       confirmThreadDelete: DEFAULT_UNIFIED_SETTINGS.confirmThreadDelete,
       confirmThreadUnpin: DEFAULT_UNIFIED_SETTINGS.confirmThreadUnpin,
+      closeTerminalsOnSettle: DEFAULT_UNIFIED_SETTINGS.closeTerminalsOnSettle,
       confirmQuit: DEFAULT_UNIFIED_SETTINGS.confirmQuit,
       textGenerationModelSelection: DEFAULT_UNIFIED_SETTINGS.textGenerationModelSelection,
       threadTitleInstructions: DEFAULT_UNIFIED_SETTINGS.threadTitleInstructions,
@@ -1107,6 +1111,31 @@ export function GeneralSettingsPanel() {
                 updateSettings({ confirmTerminalClose: Boolean(checked) })
               }
               aria-label={gt`Confirm terminal closing`}
+            />
+          }
+        />
+        <SettingsRow
+          {...setting("close-terminals-on-settle")}
+          description={<T>Close and kill running thread terminals when settling a thread.</T>}
+          resetAction={
+            settings.closeTerminalsOnSettle !== DEFAULT_UNIFIED_SETTINGS.closeTerminalsOnSettle ? (
+              <SettingResetButton
+                ariaLabel={gt("Reset close terminals on settle to default")}
+                onClick={() =>
+                  updateSettings({
+                    closeTerminalsOnSettle: DEFAULT_UNIFIED_SETTINGS.closeTerminalsOnSettle,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Switch
+              checked={settings.closeTerminalsOnSettle}
+              onCheckedChange={(checked) =>
+                updateSettings({ closeTerminalsOnSettle: Boolean(checked) })
+              }
+              aria-label={gt("Close terminals on settle")}
             />
           }
         />
