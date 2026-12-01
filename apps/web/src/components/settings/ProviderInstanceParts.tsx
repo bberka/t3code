@@ -95,9 +95,10 @@ export function ProviderTitleIcon({
         local ? undefined : (readProviderConfigText(instance.config, "agentId") ?? undefined)
       }
       acpRegistryIconUrl={
-        local
+        instance.iconUrl ??
+        (local
           ? undefined
-          : (readProviderConfigText(instance.config, "registryIconUrl") ?? undefined)
+          : (readProviderConfigText(instance.config, "registryIconUrl") ?? undefined))
       }
       showBadge={Boolean(accentColor)}
       badgeText={badgeText}

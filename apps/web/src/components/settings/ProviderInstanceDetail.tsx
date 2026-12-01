@@ -743,6 +743,32 @@ export function ProviderInstanceDetail({
             </div>
           }
         />
+        <SettingsRow
+          title={gt`Icon URL`}
+          description={gt`Optional image or favicon URL shown for this provider.`}
+          control={
+            <DraftInput
+              id={`provider-instance-${instanceId}-icon-url`}
+              size="sm"
+              className="w-full min-w-0 @min-[32rem]/settings-row:w-64"
+              value={instance.iconUrl ?? ""}
+              onCommit={(value) => {
+                const trimmed = value.trim();
+                const { iconUrl: _omit, ...rest } = instance;
+                nameSave.track(
+                  onUpdate(
+                    trimmed.length > 0
+                      ? ({ ...rest, iconUrl: trimmed } as ProviderInstanceConfig)
+                      : (rest as ProviderInstanceConfig),
+                  ),
+                );
+              }}
+              disabled={readOnly}
+              placeholder="http://127.0.0.1:8787/favicon.svg"
+              spellCheck={false}
+            />
+          }
+        />
       </SettingsSection>
 
       {provider?.driver === "acpRegistry" ? (
