@@ -10,6 +10,7 @@ export type ThreadActionMenuId =
   | "new-thread-on-branch"
   | "turn-into-project"
   | "project-settings"
+  | "open-github"
   | "pin"
   | "unpin"
   | "settle"
@@ -142,6 +143,8 @@ export interface ThreadActionMenuState {
   readonly canTurnIntoProject?: boolean;
   /** Only for the open thread's menu: elsewhere these shortcuts would act on another thread. */
   readonly shortcutLabel?: (command: KeybindingCommand) => string | null;
+  /** The thread's project has a GitHub remote URL that can be opened in the browser. */
+  readonly canOpenGitHub?: boolean;
 }
 
 /**
@@ -169,6 +172,7 @@ export function threadActionRequiresOperate(action: ThreadActionMenuId): boolean
     "popout",
     "new-thread-on-branch",
     "project-settings",
+    "open-github",
     "mark-unread",
     "share-guest",
     "copy",
@@ -513,6 +517,15 @@ export function buildSidebarThreadMenuItems(
         label: resolve(msg({ context: "submenu of other things to copy" })`Copy other`),
         children: copyChildren(state.branch, resolve).map(({ icon: _icon, ...child }) => child),
       },
+      ...(state.canOpenGitHub
+        ? [
+            {
+              id: "open-github" as const,
+              label: resolve(msg("Open in GitHub")),
+              icon: "external-link",
+            },
+          ]
+        : []),
     ],
     [
       {
@@ -693,6 +706,15 @@ export function buildThreadActionMenuItems(
       children: copyChildren(state.branch, resolve),
     },
     { id: "project-settings", label: resolve(msg("Project settings")), icon: "settings" },
+    ...(state.canOpenGitHub
+      ? [
+          {
+            id: "open-github" as const,
+            label: resolve(msg("Open in GitHub")),
+            icon: "external-link",
+          },
+        ]
+      : []),
     {
       id: "archive",
       label: resolve(msg("Archive thread")),
