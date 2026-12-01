@@ -1393,6 +1393,22 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const target = entry?.targetProject ?? group;
     void handleNewThread(scopeProjectRef(target.environmentId, target.id));
   });
+  const resolveProjectGitHubUrl = (
+    project: Pick<SidebarProjectSnapshot, "repositoryIdentity"> | null | undefined,
+  ): string | null => {
+    const identity = project?.repositoryIdentity;
+    if (!identity) return null;
+    if (identity.webUrl && /^https?:\/\/github\.com\//i.test(identity.webUrl)) {
+      return identity.webUrl;
+    }
+    if (identity.provider === "github" && identity.owner && identity.name) {
+      return `https://github.com/${identity.owner}/${identity.name}`;
+    }
+    if (identity.canonicalKey.startsWith("github.com/")) {
+      return `https://${identity.canonicalKey}`;
+    }
+    return null;
+  };
   const handleProjectFolderContextMenu = useStableCallback(
     (
       group: SidebarProjectSnapshot,
@@ -1401,12 +1417,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     ) => {
       const api = readLocalApi();
       if (!api) return;
+      const githubUrl = resolveProjectGitHubUrl(group);
       void (async () => {
         const clicked = await settlePromise(() =>
           api.contextMenu.show(
             [
-              { id: "new-thread", label: gt`New thread` },
-              { id: "copy-path", label: gt`Copy path` },
+              { id: "new-thread", label: gt`New thread`, icon: "message-square-plus" },
+              { id: "copy-path", label: gt`Copy path`, icon: "copy" },
               ...(canPinProject(group)
                 ? [
                     group.pinned
@@ -1414,7 +1431,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       : { id: "pin", label: gt`Pin project`, icon: "pin" },
                   ]
                 : []),
-              { id: "project-settings", label: gt`Project settings`, icon: "settings" },
+              {
+                id: "project-settings",
+                label: gt`Project settings`,
+                icon: "settings",
+                separatorBefore: true,
+              },
+              ...(githubUrl
+                ? [{ id: "open-github", label: gt`Open in GitHub`, icon: "external-link" }]
+                : []),
             ],
             position,
             source,
@@ -1434,6 +1459,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             return;
           case "project-settings":
             openProjectSettings(group);
+            return;
+          case "open-github":
+            if (githubUrl) void api.shell.openExternal(githubUrl);
             return;
         }
       })();
@@ -3186,6 +3214,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 threadCanStartHandoff(thread.handoff) &&
                 readCanMoveThreads(threadRef.environmentId),
               canTurnIntoProject: canTurnThreadIntoProject(threadRef),
+              canOpenGitHub: resolveProjectGitHubUrl(threadProjectGroup) !== null,
               canRename: !fromSearch,
               canPopout: threadPopoutWindowsEnabled && threadPopoutsSupported,
               isPoppedOut: wasPoppedOut,
@@ -3249,6 +3278,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 projectId: thread.projectId,
               });
             return;
+          case "open-github": {
+            const githubUrl = resolveProjectGitHubUrl(threadProjectGroup);
+            if (githubUrl) void api.shell.openExternal(githubUrl);
+            return;
+          }
           case "new-thread-on-branch": {
             if (isMobile) setOpenMobile(false);
             const result = await settlePromise(() =>
