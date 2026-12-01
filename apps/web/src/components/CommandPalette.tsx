@@ -325,6 +325,7 @@ const EMPTY_BROWSE_ENTRIES: FilesystemBrowseResult["entries"] = [];
 const ADD_PROJECT_ENTRY_GROUP = "add-project";
 const NEW_THREAD_IN_GROUP = "projects";
 const THREAD_ACTION_COMMANDS = new Set(Object.values(THREAD_ACTION_SHORTCUTS));
+const NEW_THREAD_NO_PROJECT_GROUP = "new-thread-no-project";
 const latestProjectOpen = new Map<DraftId | null, symbol>();
 
 /** The submenu an open intent starts in; its groups resolve while rendering. */
@@ -1099,23 +1100,29 @@ function OpenCommandPaletteDialog(props: {
       runProject: async (project) => {
         await handleNewThread(scopeProjectRef(project.environmentId, project.id));
       },
-      noProject:
-        scratchTargetEnvironmentId === null
-          ? null
-          : {
-              title: gt`No project`,
-              shortcutCommand: "chat.newWithoutProject",
-              run: () => startScratchThread(scratchTargetEnvironmentId),
-            },
+      noProject: null,
     }),
     rowOrderKey("new-thread-in"),
     true,
   );
+  // "No project" leads the picker in its own section, never among the project rows.
+  const noProjectThreadItem: CommandPaletteActionItem | null =
+    scratchTargetEnvironmentId === null
+      ? null
+      : {
+          kind: "action",
+          value: NEW_THREAD_NO_PROJECT_VALUE,
+          searchTerms: ["no project", "without project", "none"],
+          title: gt("No project"),
+          icon: <MessageSquareDashedIcon className={ITEM_ICON_CLASS} />,
+          shortcutCommand: "chat.newWithoutProject",
+          run: () => startScratchThread(scratchTargetEnvironmentId),
+        };
   // Root search suggestions copy these numbers; the picker renumbers its shown rows below.
   const projectJumpItems = new Map(
-    enumerateCommandPaletteItems(
-      openingOrderThreadItems.filter((item) => item.value !== NEW_THREAD_NO_PROJECT_VALUE),
-    ).map((item) => [item.value, item] as const),
+    enumerateCommandPaletteItems(openingOrderThreadItems).map(
+      (item) => [item.value, item] as const,
+    ),
   );
   const projectThreadItems = openingOrderThreadItems.map(
     (item) => projectJumpItems.get(item.value) ?? item,
@@ -1544,6 +1551,55 @@ function OpenCommandPaletteDialog(props: {
     if (defaultOption) startNewProject(defaultOption.environmentId, null);
   };
 
+  const addProjectAction: CommandPaletteActionItem = {
+    kind: "action",
+    value: "action:add-project",
+    searchTerms: [
+      "add project",
+      "folder",
+      "directory",
+      "browse",
+      "clone",
+      "remote",
+      "repository",
+      "repo",
+      "git",
+      ...sourceControlClients.definitions.flatMap((definition) =>
+        definition.pickerLabel
+          .toLowerCase()
+          .split(/[^a-z0-9]+/u)
+          .filter(Boolean),
+      ),
+      "url",
+      "environment",
+    ],
+    title: gt("Add project"),
+    icon: <FolderPlusIcon className={ITEM_ICON_CLASS} />,
+    keepOpen: true,
+    run: async () => {
+      openAddProjectFlow();
+    },
+  };
+
+  // "No project" leads in its own section above the projects it is not one of.
+  const newThreadInGroups = (): ReadonlyArray<CommandPaletteGroup> => [
+    ...(noProjectThreadItem
+      ? [
+          {
+            value: NEW_THREAD_NO_PROJECT_GROUP,
+            label: "",
+            items: [noProjectThreadItem],
+          },
+        ]
+      : []),
+    {
+      value: NEW_THREAD_IN_GROUP,
+      label: gt("Projects"),
+      // Every project archived and no "No project" home leaves only adding one.
+      items: projectThreadItems.length > 0 ? projectThreadItems : [addProjectAction],
+    },
+  ];
+
   const actionItems: Array<CommandPaletteActionItem | CommandPaletteSubmenuItem> = [];
 
   if (projects.length > 0) {
@@ -1612,7 +1668,7 @@ function OpenCommandPaletteDialog(props: {
       title: gt`New thread in...`,
       icon: <SquarePenIcon className={ITEM_ICON_CLASS} />,
       addonIcon: <SquarePenIcon className={ADDON_ICON_CLASS} />,
-      groups: [{ value: NEW_THREAD_IN_GROUP, label: gt`Projects`, items: projectThreadItems }],
+      groups: newThreadInGroups(),
     });
   }
 
@@ -1934,35 +1990,6 @@ function OpenCommandPaletteDialog(props: {
     });
   }
 
-  const addProjectAction: CommandPaletteActionItem = {
-    kind: "action",
-    value: "action:add-project",
-    searchTerms: [
-      "add project",
-      "folder",
-      "directory",
-      "browse",
-      "clone",
-      "remote",
-      "repository",
-      "repo",
-      "git",
-      ...sourceControlClients.definitions.flatMap((definition) =>
-        definition.pickerLabel
-          .toLowerCase()
-          .split(/[^a-z0-9]+/u)
-          .filter(Boolean),
-      ),
-      "url",
-      "environment",
-    ],
-    title: gt`Add project`,
-    icon: <FolderPlusIcon className={ITEM_ICON_CLASS} />,
-    keepOpen: true,
-    run: async () => {
-      openAddProjectFlow();
-    },
-  };
   actionItems.push(addProjectAction);
 
   if (wslAddProjectEnvironmentOption) {
@@ -2209,15 +2236,8 @@ function OpenCommandPaletteDialog(props: {
         ? addProjectEntryGroups()
         : currentView?.groups[0]?.value === "environments"
           ? addProjectEnvironmentGroups
-          : currentView?.groups[0]?.value === NEW_THREAD_IN_GROUP
-            ? [
-                {
-                  value: NEW_THREAD_IN_GROUP,
-                  label: gt`Projects`,
-                  // Every project archived and no "No project" home leaves only adding one.
-                  items: projectThreadItems.length > 0 ? projectThreadItems : [addProjectAction],
-                },
-              ]
+          : currentView?.groups.some((group) => group.value === NEW_THREAD_IN_GROUP)
+            ? newThreadInGroups()
             : currentView?.groups[0]?.value.startsWith(PORT_FORWARD_GROUP_PREFIX) && portForwardItem
               ? portForwardItem.groups
               : currentView?.groups[0]?.value === "themes"
@@ -2290,9 +2310,7 @@ function OpenCommandPaletteDialog(props: {
       enumerateCommandPaletteItems(
         group.items.filter(
           (item): item is CommandPaletteActionItem =>
-            item.kind === "action" &&
-            item.value !== NEW_THREAD_NO_PROJECT_VALUE &&
-            item.value !== addProjectAction.value,
+            item.kind === "action" && item.value !== addProjectAction.value,
         ),
       ).map((item) => [item.value, item] as const),
     );
