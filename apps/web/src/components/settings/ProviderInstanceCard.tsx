@@ -1002,6 +1002,16 @@ export function ProviderInstanceCard({
     );
   };
 
+  const updateIconUrl = (value: string) => {
+    const trimmed = value.trim();
+    const { iconUrl: _omit, ...rest } = instance;
+    onUpdate(
+      trimmed.length > 0
+        ? ({ ...rest, iconUrl: trimmed } as ProviderInstanceConfig)
+        : (rest as ProviderInstanceConfig),
+    );
+  };
+
   const updateConfig = (nextConfig: Record<string, unknown> | undefined) => {
     const { config: _omit, ...rest } = instance;
     onUpdate(
@@ -1058,9 +1068,10 @@ export function ProviderInstanceCard({
           : (readConfigString(instance.config, "agentId") ?? undefined)
       }
       acpRegistryIconUrl={
-        readConfigString(instance.config, "source") === "local"
+        instance.iconUrl ??
+        (readConfigString(instance.config, "source") === "local"
           ? undefined
-          : (readConfigString(instance.config, "registryIconUrl") ?? undefined)
+          : (readConfigString(instance.config, "registryIconUrl") ?? undefined))
       }
       showBadge={Boolean(accentColor)}
       className="size-5"
@@ -1445,6 +1456,22 @@ export function ProviderInstanceCard({
                 spellCheck={false}
               />
             </div>
+          }
+        />
+        <SettingsRow
+          title={gt("Icon URL")}
+          description={gt("Optional image or favicon URL shown for this provider.")}
+          control={
+            <DraftInput
+              id={`provider-instance-${instanceId}-icon-url`}
+              size="sm"
+              className="w-full min-w-0 @min-[32rem]/settings-row:w-64"
+              value={instance.iconUrl ?? ""}
+              onCommit={updateIconUrl}
+              disabled={readOnly}
+              placeholder="http://127.0.0.1:8787/favicon.svg"
+              spellCheck={false}
+            />
           }
         />
         {readsUsage ? (

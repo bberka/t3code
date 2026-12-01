@@ -165,16 +165,24 @@ function applyProviderInstanceBranding(
   const explicitInstance = Object.hasOwn(settings.providerInstances, entry.instanceId)
     ? settings.providerInstances[entry.instanceId]
     : undefined;
-  if (entry.driverKind !== "acpRegistry" || explicitInstance === undefined) return entry;
+  if (explicitInstance === undefined) return entry;
+  const customIconUrl = explicitInstance.iconUrl?.trim();
+  if (entry.driverKind !== "acpRegistry") {
+    return customIconUrl ? { ...entry, acpRegistryIconUrl: customIconUrl } : entry;
+  }
   const config =
     explicitInstance.config !== null && typeof explicitInstance.config === "object"
       ? (explicitInstance.config as Readonly<Record<string, unknown>>)
       : null;
   if (config?.source === "local") {
-    return { ...entry, acpRegistryAgentId: undefined, acpRegistryIconUrl: undefined };
+    return {
+      ...entry,
+      acpRegistryAgentId: undefined,
+      acpRegistryIconUrl: customIconUrl || undefined,
+    };
   }
   const agentId = config?.agentId;
-  const iconUrl = config?.registryIconUrl;
+  const iconUrl = customIconUrl || config?.registryIconUrl;
   return {
     ...entry,
     ...(typeof agentId === "string" && agentId.trim()

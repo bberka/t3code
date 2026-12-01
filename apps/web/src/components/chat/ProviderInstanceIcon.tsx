@@ -1,5 +1,6 @@
-import { type CSSProperties, memo } from "react";
+import { type CSSProperties, type ReactNode, memo, useState } from "react";
 
+import { xaiIcon } from "@t3tools/client-runtime/provider-clients";
 import {
   normalizeProviderAccentColor,
   providerAccentForegroundColor,
@@ -87,12 +88,71 @@ function resolveProviderInstanceAcpRegistryIconUrl(input: {
   );
 }
 
+const MULTI_MODEL_DRIVERS = new Set<string>([
+  "acpRegistry",
+  "opencode",
+  "pi",
+  "openrouter",
+  "openaiCompatible",
+]);
+
+function resolveCustomIconUrl(iconUrl: string | undefined): string | null {
+  const trimmed = iconUrl?.trim();
+  if (!trimmed) return null;
+  if (resolveOfficialAcpRegistryIconUrl(trimmed) !== null) return null;
+  if (/^data:image\/[a-z0-9.+-]+;base64,/i.test(trimmed)) return trimmed;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+      return parsed.toString();
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function renderModelFamilyBadge(
+  driverKind: ProviderDriverKind,
+  modelSlug: string | undefined,
+  modelName: string | undefined,
+): ReactNode {
+  if (!MULTI_MODEL_DRIVERS.has(driverKind)) return null;
+  const text = `${modelSlug ?? ""} ${modelName ?? ""}`.toLowerCase();
+  if (!text.trim()) return null;
+  if (/(?:^|[\s/:_-])(gemini|antigravity|agy)(?:$|[\s/:_.-])/.test(text)) {
+    return <AntigravityIcon className="size-2.5" style={{ color: "#5b87bf" }} />;
+  }
+  if (/(?:^|[\s/:_-])(claude|anthropic|sonnet|opus|haiku)(?:$|[\s/:_.-])/.test(text)) {
+    return <ClaudeAI className="size-2.5" style={{ color: "#d97757" }} />;
+  }
+  if (/(?:^|[\s/:_-])(gpt|o1|o3|o4|codex|openai)(?:$|[\s/:_.-])/.test(text)) {
+    return <OpenAI className="size-2.5 text-foreground" />;
+  }
+  if (/(?:^|[\s/:_-])(grok|xai)(?:$|[\s/:_.-])/.test(text)) {
+    return <ProviderPackageIcon icon={xaiIcon} className="size-2.5" />;
+  }
+  if (/(?:^|[\s/:_-])(deepseek)(?:$|[\s/:_.-])/.test(text)) {
+    return (
+      <span className="text-5xs font-bold leading-none" style={{ color: "#4d6bfe" }}>
+        D
+      </span>
+    );
+  }
+  if (/(?:^|[\s/:_-])(ollama)(?:$|[\s/:_.-])/.test(text)) {
+    return <OllamaIcon className="size-2.5 text-foreground" />;
+  }
+  return null;
+}
+
 export const ProviderInstanceIcon = memo(function ProviderInstanceIcon(props: {
   driverKind: ProviderDriverKind;
   displayName: string;
   accentColor?: string | undefined;
   acpRegistryAgentId?: string | undefined;
   acpRegistryIconUrl?: string | undefined;
+  modelSlug?: string | undefined;
+  modelName?: string | undefined;
   showBadge?: boolean;
   badgeContent?: "initials" | "none";
   size?: "default" | "compact";
@@ -102,7 +162,9 @@ export const ProviderInstanceIcon = memo(function ProviderInstanceIcon(props: {
   indicatorBackground?: string;
 }) {
   const Icon = PROVIDER_ICON_BY_PROVIDER[props.driverKind] ?? null;
-  const packageIcon = providerClients.get(props.driverKind)?.icon;
+  const packageIcon =
+    providerClients.get(props.driverKind)?.icon ??
+    (props.driverKind === "grok" ? xaiIcon : undefined);
   const indicatorBackground = props.indicatorBackground ?? "var(--card)";
   const accentColor = normalizeProviderAccentColor(props.accentColor);
   const accentStyle = accentColor
@@ -119,11 +181,19 @@ export const ProviderInstanceIcon = memo(function ProviderInstanceIcon(props: {
   const [firstGlyph, ...restGlyphs] = isCustomEndpoint
     ? providerInstanceGlyphs(providerInstanceInitials(props.displayName))
     : [];
+  const customIconUrl = resolveCustomIconUrl(props.acpRegistryIconUrl);
+  const [failedCustomUrl, setFailedCustomUrl] = useState<string | null>(null);
+  const showCustomImage = customIconUrl !== null && failedCustomUrl !== customIconUrl;
   const acpRegistryIconUrl = resolveProviderInstanceAcpRegistryIconUrl({
     driverKind: props.driverKind,
     agentId: props.acpRegistryAgentId,
     iconUrl: props.acpRegistryIconUrl,
   });
+  const modelFamilyBadge = renderModelFamilyBadge(
+    props.driverKind,
+    props.modelSlug,
+    props.modelName,
+  );
 
   return (
     <span
@@ -134,7 +204,17 @@ export const ProviderInstanceIcon = memo(function ProviderInstanceIcon(props: {
       style={accentStyle}
       data-provider-accent-color={accentColor}
     >
-      {isAcpRegistry ? (
+      {showCustomImage ? (
+        <img
+          alt=""
+          src={customIconUrl}
+          decoding="async"
+          referrerPolicy="no-referrer"
+          className={cn("size-5 shrink-0 rounded-sm object-contain", iconClassName)}
+          onError={() => setFailedCustomUrl(customIconUrl)}
+          aria-hidden
+        />
+      ) : isAcpRegistry ? (
         <AcpRegistryAgentIcon
           className={cn("size-5 rounded-none bg-transparent", iconClassName)}
           fallbackClassName="size-full"
@@ -179,7 +259,19 @@ export const ProviderInstanceIcon = memo(function ProviderInstanceIcon(props: {
           {providerInstanceInitials(props.displayName)}
         </span>
       )}
-      {isCustomEndpoint ? null : props.showBadge ? (
+      {modelFamilyBadge ? (
+        <span
+          className={cn(
+            "pointer-events-none absolute right-[-0.1875rem] bottom-[-0.1875rem] z-10 flex size-3.5 items-center justify-center rounded-full border bg-card shadow-sm",
+            props.size === "compact" && "size-3",
+            props.badgeClassName,
+          )}
+          style={{ borderColor: indicatorBackground }}
+          aria-hidden
+        >
+          {modelFamilyBadge}
+        </span>
+      ) : isCustomEndpoint ? null : props.showBadge ? (
         <span
           className={cn(
             "pointer-events-none absolute right-0 bottom-0 z-10 flex h-3.5 min-w-3.5 items-center justify-center rounded-full border px-0.5 text-4xs font-semibold leading-none shadow-sm",
