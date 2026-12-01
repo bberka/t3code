@@ -410,7 +410,7 @@ export function collectHttpQuotaSources(presentations: Parameters<typeof collect
   >();
   for (const [environmentId, presentation] of presentations) {
     for (const source of presentation.serverConfig?.usageLimitSources ?? []) {
-      if (source.kind !== "http" || !source.quotaAccounts?.length) continue;
+      if (!source.quotaAccounts?.length) continue;
       const key = hubIdentity(environmentId, source);
       const seen = sources.get(key);
       const environmentLabels = seen?.environmentLabels ?? new Set<string>();
@@ -996,10 +996,7 @@ export function collectLimitNotices(
             source.unreadProviders.join(", "),
           ),
         );
-      } else if (
-        (source.kind === "http" ? (source.quotaAccounts?.length ?? 0) : source.accounts.length) ===
-        0
-      ) {
+      } else if (source.accounts.length + (source.quotaAccounts?.length ?? 0) === 0) {
         notices.add(copy.noAccountsReported(label(environmentLabel, source.label)));
       }
       for (const account of source.accounts) {
