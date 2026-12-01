@@ -647,9 +647,16 @@ function PoolWindowCard({
   );
 }
 
+const POOL_DRIVER_LABELS: Readonly<Record<string, string>> = {
+  grok: "Grok",
+};
+
 function PoolSection({ pool, now }: { readonly pool: LimitPool; readonly now: number }) {
   const color = barColor(pool.driver);
-  const label = providerClients.get(pool.driver)?.label ?? String(pool.driver);
+  const label =
+    providerClients.get(pool.driver)?.label ??
+    POOL_DRIVER_LABELS[pool.driver] ??
+    String(pool.driver);
   const windows = displayLimitWindows(pool);
   const m = useMessages();
   return (
@@ -685,9 +692,24 @@ function PoolSection({ pool, now }: { readonly pool: LimitPool; readonly now: nu
 const QUOTA_BACKEND_LABELS: Readonly<Record<string, string>> = {
   deepseek: "DeepSeek",
   opencode: "OpenCode",
-  "opencode-go": "OpenCode",
+  "opencode-go": "OpenCode Go",
   agy: "Antigravity",
 };
+
+const QUOTA_FREE_BACKENDS = new Set(["opencode"]);
+
+function parseTrackedUsagePercent(details: readonly string[]): number | null {
+  let req5h: number | null = null;
+  let req7d: number | null = null;
+  for (const detail of details) {
+    const m5 = /^5h:\s*([0-9]+)\s*req\b/i.exec(detail);
+    if (m5?.[1]) req5h = Number(m5[1]);
+    const m7 = /^7d:\s*([0-9]+)\s*req\b/i.exec(detail);
+    if (m7?.[1]) req7d = Number(m7[1]);
+  }
+  if (req5h === null || req7d === null || req7d <= 0) return null;
+  return Math.max(0, Math.min(100, Math.round((req5h / req7d) * 100)));
+}
 
 const QUOTA_BACKEND_DRIVERS: Readonly<Record<string, ProviderDriverKind>> = {
   opencode: ProviderDriverKind.make("opencode"),
@@ -727,6 +749,8 @@ function QuotaAccountSection({
   const balanceIndex = details.findIndex((detail) => splitBalanceDetail(detail) !== null);
   const balance = balanceIndex >= 0 ? splitBalanceDetail(details[balanceIndex]!) : null;
   const secondaryDetails = details.filter((_, index) => index !== balanceIndex);
+  const trackedSharePercent = !balance ? parseTrackedUsagePercent(secondaryDetails) : null;
+  const isFreeBackend = backend ? QUOTA_FREE_BACKENDS.has(backend) : false;
   const monogram = heading.slice(0, 2).toUpperCase();
 
   return (
@@ -796,18 +820,29 @@ function QuotaAccountSection({
               </span>
             ) : (
               <span className="text-2xl font-semibold text-foreground tabular-nums">
-                {account.badge === "local" ? gt("Free") : (account.badge ?? gt("Tracked"))}
+                {account.badge === "local"
+                  ? isFreeBackend
+                    ? gt("Free")
+                    : gt("Tracked")
+                  : (account.badge ?? gt("Tracked"))}
               </span>
             )}
           </div>
-          <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1.5 rounded-md border border-border/50 bg-muted/20 px-4 py-3 text-xs text-muted-foreground tabular-nums">
-            <div className="flex flex-wrap items-center gap-x-6 gap-y-1">
+          <div className="relative flex min-h-8 flex-wrap items-center justify-between gap-x-6 gap-y-1.5 overflow-hidden rounded-md border border-border/60 bg-muted/30 px-3 py-1.5 text-xs text-foreground/90 tabular-nums">
+            {trackedSharePercent !== null ? (
+              <div
+                aria-hidden
+                className="pointer-events-none absolute inset-y-0 left-0 bg-foreground/15"
+                style={{ width: `${trackedSharePercent}%` }}
+              />
+            ) : null}
+            <div className="relative flex flex-wrap items-center gap-x-6 gap-y-1">
               {secondaryDetails.map((detail) => (
                 <span key={detail}>{detail}</span>
               ))}
             </div>
             {account.label !== heading ? (
-              <span className="text-muted-foreground/70">{account.label}</span>
+              <span className="relative text-2xs text-muted-foreground">{account.label}</span>
             ) : null}
           </div>
         </div>
