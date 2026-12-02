@@ -31,14 +31,21 @@ Keep every change **as small as possible** so future rebases stay conflict-free.
    - `apps/web/src/components/settings/SettingsPanels.tsx` + `apps/web/src/components/settings/settingsSearch.ts`: add "Close terminals on settle" Switch row in General Settings + reset-to-default + settings search entry.
    - `apps/web/src/hooks/useThreadActions.ts`: in `settleThread`, when `closeTerminalsOnSettle` is enabled, call `terminalEnvironment.close` (`{ threadId, deleteHistory: true }`, omitting `terminalId` to kill all PTYs for that thread) and `clearTerminalUiState(target)`.
 
-5. **`feat: read all AgentPassage provider usages, balances, and local counts from /admin/quota`**
+5. **`feat: read all AgentPassage provider usages, balances, and local counts from /admin/quota`** + **`ui: render APX windowed accounts in native pooled bars and match PoolWindowCard for balance/local accounts`** + **`ui: fix Grok label and render local-tracked usage in bar cards`**
    - `packages/contracts/src/providerUsageLimits.ts`: add optional `backend`, `badge`, and `details` to `HttpQuotaAccount` (and export `type HttpQuotaAccount`).
-   - `apps/server/src/usage/UsageLimitSources.ts`: for `cliproxy` sources with unread or failed accounts, optionally probe `<origin>/admin/quota` (AgentPassage) and map uncovered backends (`agy`, `opencode-go`, `deepseek`, `opencode`, etc.) — including model-family groups, prepaid balances, and 5h/7d local counts — into `quotaAccounts`, clearing covered backends from `unreadProviders`.
+   - `apps/server/src/usage/UsageLimitSources.ts`: for `cliproxy` sources with unread or failed accounts, optionally probe `<origin>/admin/quota` (AgentPassage), route windowed accounts (`agy/*` -> `antigravity`, `opencode-go/*` -> `opencode`) into `source.accounts` for native pooled bars, and map balance / local-tracked accounts (`deepseek`, `opencode`, etc.) into `quotaAccounts`.
    - `packages/shared/src/usageLimits.ts` + `packages/shared/src/usageLimitsCopy.ts`: include `quotaAccounts` on `cliproxy` sources as well as `http` sources.
-   - `apps/web/src/components/usage/UsageLimitsPooled.tsx`: render `quotaAccounts` as a responsive 2-column grid of cards with colored progress bars, badges, balances, and 5h/7d local usage counts.
+   - `apps/web/src/components/usage/UsageLimitsPooled.tsx`: map `grok` -> `"Grok"` in `PoolSection`, render balance and local-tracked accounts in native `PoolWindowCard`-style sections with 5h/7d bar cards, and label `opencode-go` as `"OpenCode Go"`.
 
 6. **`ui: keep No project in its own separate section at the top of the new-thread project picker`**
    - `apps/web/src/components/CommandPalette.tsx`: render `"No project"` in its own `NEW_THREAD_NO_PROJECT_GROUP` group at the very top of the `"New thread in..."` picker, separated from the `"Projects"` group below it while keeping `Ctrl+1..N` numbering on real projects.
+
+7. **`feat: custom provider iconUrl, Grok xAI icon, and model-family corner badges`**
+   - `packages/contracts/src/providerInstance.ts`: add optional `iconUrl` to `ProviderInstanceConfig`.
+   - `apps/web/src/providerInstances.ts`: pass custom `iconUrl` through `applyProviderInstanceBranding` for all drivers (including local `acpRegistry` instances like AgentPassage).
+   - `apps/web/src/components/settings/ProviderInstanceCard.tsx`: add an `"Icon URL"` `SettingsRow` input under `"Display name"`.
+   - `apps/web/src/components/chat/ProviderInstanceIcon.tsx`: render `xaiIcon` for `grok`, render full-color `http(s)://` / `data:image/` custom `iconUrl` with error fallback, and show model-family brand icons (Gemini/Antigravity, Claude, OpenAI, Grok, DeepSeek, Ollama) as corner badges on multi-model providers.
+   - `apps/web/src/components/chat/ProviderModelPicker.tsx` + `apps/web/src/components/chat/ModelListRow.tsx`: pass `modelSlug` and `modelName` into `ProviderInstanceIcon`.
 
 ---
 
@@ -46,15 +53,28 @@ Keep every change **as small as possible** so future rebases stay conflict-free.
 
 When asked to update this fork and local T3 Code installation, follow these steps in `/home/berg/Projects/t3code`:
 
-1. **Sync & Rebase**
+1. **Fetch & Check Upstream for Feature Overlap (REQUIRED before rebasing)**
+
+   ```bash
+   git fetch upstream --tags
+   LATEST_TAG=$(git tag -l 'v*-nightly.*' --sort=-v:refname | head -n 1)
+   git log --oneline main.."$LATEST_TAG"
+   ```
+   - Compare the upstream commits in `main..$LATEST_TAG` against **every custom feature (1–7)** listed above.
+   - Check specifically whether upstream added or fixed any of our custom features (wider model picker / full model names, DOM context menus on Linux, Open in GitHub action, close terminals on settle, AgentPassage / multi-provider usage limits, Grok icon/label, separate "No project" group, custom provider `iconUrl`, or model-family icon badges).
+   - **If upstream fully implemented a feature**: drop our redundant commit during rebase (and remove it from this doc) rather than duplicating it.
+   - **If upstream partially implemented a feature**: trim our commit to only the remaining delta.
+   - Always include an **"Upstream Overlap Check"** section in your final report to the user (even if no overlaps were found).
+
+2. **Sync & Rebase**
 
    ```bash
    ./scripts/fork-sync.sh
    ```
-   - This fetches the latest `v*-nightly.*` release tag from `pingdotgg/t3code`, updates `main` to that tag, and rebases `custom/nightly` onto it.
-   - **If rebase hits a conflict**: inspect each conflicted file, resolve it while **preserving all 6 features above** (check their intent in this file), `git add <files>`, and run `git rebase --continue`. Keep diffs minimal and avoid unused exports (`knip:check`).
+   - This updates `main` to the latest `v*-nightly.*` release tag from `pingdotgg/t3code` and rebases `custom/nightly` onto it.
+   - **If rebase hits a conflict**: inspect each conflicted file, resolve it while **preserving all still-needed features above** (check their intent in this file), `git add <files>`, and run `git rebase --continue`. Keep diffs minimal and avoid unused exports (`knip:check`).
 
-2. **Install deps (if lockfile changed) & Verify**
+3. **Install deps (if lockfile changed) & Verify**
 
    ```bash
    pnpm install --frozen-lockfile
@@ -65,21 +85,21 @@ When asked to update this fork and local T3 Code installation, follow these step
    pnpm run knip:check
    ```
 
-3. **Push to `origin` (`bberka/t3code`)**
+4. **Push to `origin` (`bberka/t3code`)**
 
    ```bash
    git push origin main
    git push --force-with-lease origin custom/nightly
    ```
 
-4. **Build & Update Local Installation (`/opt/t3code-nightly-bin`)**
+5. **Build & Update Local Installation (`/opt/t3code-nightly-bin`)**
 
    ```bash
    ./scripts/fork-install-local.sh
    ```
-   - Builds the Linux unpacked desktop app into `.fork-dist/` and updates `/opt/t3code-nightly-bin` (backing up the previous `app.asar` first).
+   - Builds the Linux desktop bundle into `.fork-dist/app.asar` and installs it into `/opt/t3code-nightly-bin/resources/app.asar` (backing up the previous `app.asar` first).
    - Writing to `/opt/t3code-nightly-bin` requires `sudo`.
    - **NEVER restart T3 Code automatically** — other agents may be running; always let the user quit and relaunch T3 Code manually.
 
-5. **Report to the User**
-   - Report old tag -> new tag, any conflicts resolved, verification results, and remind the user to **manually quit T3 Code** (tray icon -> Quit, or `Ctrl+Q`) and relaunch it whenever ready.
+6. **Report to the User**
+   - Report old tag -> new tag, **Upstream Overlap Check** (whether upstream shipped any of our custom features, and whether any custom commit was dropped or trimmed), any conflicts resolved, verification results, and remind the user to **manually quit T3 Code** (tray icon -> Quit, or `Ctrl+Q`) and relaunch it whenever ready.
