@@ -809,7 +809,7 @@ function QuotaAccountSection({
         <div className="grid items-center gap-x-6 gap-y-3 rounded-lg border border-border/60 p-4 md:grid-cols-[11rem_minmax(0,1fr)]">
           <div className="flex flex-col gap-1">
             <span className="text-sm font-medium text-foreground">
-              {balance ? gt("Balance") : gt("Local usage")}
+              {balance ? gt`Balance` : gt`Local usage`}
             </span>
             {balance ? (
               <span className="flex items-baseline gap-2">
@@ -822,9 +822,9 @@ function QuotaAccountSection({
               <span className="text-2xl font-semibold text-foreground tabular-nums">
                 {account.badge === "local"
                   ? isFreeBackend
-                    ? gt("Free")
-                    : gt("Tracked")
-                  : (account.badge ?? gt("Tracked"))}
+                    ? gt`Free`
+                    : gt`Tracked`
+                  : (account.badge ?? gt`Tracked`)}
               </span>
             )}
           </div>

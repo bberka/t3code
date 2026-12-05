@@ -1124,7 +1124,7 @@ export function GeneralSettingsPanel() {
           resetAction={
             settings.closeTerminalsOnSettle !== DEFAULT_UNIFIED_SETTINGS.closeTerminalsOnSettle ? (
               <SettingResetButton
-                ariaLabel={gt("Reset close terminals on settle to default")}
+                ariaLabel={gt`Reset close terminals on settle to default`}
                 onClick={() =>
                   updateSettings({
                     closeTerminalsOnSettle: DEFAULT_UNIFIED_SETTINGS.closeTerminalsOnSettle,
@@ -1139,7 +1139,7 @@ export function GeneralSettingsPanel() {
               onCheckedChange={(checked) =>
                 updateSettings({ closeTerminalsOnSettle: Boolean(checked) })
               }
-              aria-label={gt("Close terminals on settle")}
+              aria-label={gt`Close terminals on settle`}
             />
           }
         />

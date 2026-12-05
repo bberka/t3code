@@ -1087,7 +1087,7 @@ function OpenCommandPaletteDialog(props: {
           kind: "action",
           value: NEW_THREAD_NO_PROJECT_VALUE,
           searchTerms: ["no project", "without project", "none"],
-          title: gt("No project"),
+          title: gt`No project`,
           icon: <MessageSquareDashedIcon className={ITEM_ICON_CLASS} />,
           shortcutCommand: "chat.newWithoutProject",
           run: () => startScratchThread(scratchTargetEnvironmentId),
@@ -1523,7 +1523,7 @@ function OpenCommandPaletteDialog(props: {
       "url",
       "environment",
     ],
-    title: gt("Add project"),
+    title: gt`Add project`,
     icon: <FolderPlusIcon className={ITEM_ICON_CLASS} />,
     keepOpen: true,
     run: async () => {
@@ -1544,7 +1544,7 @@ function OpenCommandPaletteDialog(props: {
       : []),
     {
       value: NEW_THREAD_IN_GROUP,
-      label: gt("Projects"),
+      label: gt`Projects`,
       // Every project archived and no "No project" home leaves only adding one.
       items: projectThreadItems.length > 0 ? projectThreadItems : [addProjectAction],
     },
