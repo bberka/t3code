@@ -1459,8 +1459,8 @@ export function ProviderInstanceCard({
           }
         />
         <SettingsRow
-          title={gt("Icon URL")}
-          description={gt("Optional image or favicon URL shown for this provider.")}
+          title={gt`Icon URL`}
+          description={gt`Optional image or favicon URL shown for this provider.`}
           control={
             <DraftInput
               id={`provider-instance-${instanceId}-icon-url`}
