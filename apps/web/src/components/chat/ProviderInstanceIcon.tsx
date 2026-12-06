@@ -112,6 +112,17 @@ function resolveCustomIconUrl(iconUrl: string | undefined): string | null {
   return null;
 }
 
+const LETTER_BADGES = [
+  { pattern: /(?:^|[\s/:_-])deepseek(?:$|[\s/:_.-])/, letter: "D", color: "#4d6bfe" },
+  { pattern: /(?:^|[\s/:_-])(glm|zhipu|z-ai)(?:$|[\s/:_.-])/, letter: "Z", color: "#3b6cff" },
+  { pattern: /(?:^|[\s/:_-])(kimi|moonshot)(?:$|[\s/:_.-])/, letter: "K", color: "#1783ff" },
+  { pattern: /(?:^|[\s/:_-])minimax(?:$|[\s/:_.-])/, letter: "M", color: "#f23f5d" },
+  { pattern: /(?:^|[\s/:_-])(qwen\d*|qwq)(?:$|[\s/:_.-])/, letter: "Q", color: "#615ced" },
+  { pattern: /(?:^|[\s/:_-])(nemotron|nvidia)(?:$|[\s/:_.-])/, letter: "N", color: "#76b900" },
+  { pattern: /(?:^|[\s/:_-])(mimo|xiaomi)(?:$|[\s/:_.-])/, letter: "Mi", color: "#ff6900" },
+  { pattern: /(?:^|[\s/:_-])(hy\d*|hunyuan)(?:$|[\s/:_.-])/, letter: "H", color: "#0052d9" },
+] as const;
+
 function renderModelFamilyBadge(
   driverKind: ProviderDriverKind,
   modelSlug: string | undefined,
@@ -123,7 +134,7 @@ function renderModelFamilyBadge(
   if (/(?:^|[\s/:_-])(gemini|antigravity|agy)(?:$|[\s/:_.-])/.test(text)) {
     return <AntigravityIcon className="size-2.5" style={{ color: "#5b87bf" }} />;
   }
-  if (/(?:^|[\s/:_-])(claude|anthropic|sonnet|opus|haiku)(?:$|[\s/:_.-])/.test(text)) {
+  if (/(?:^|[\s/:_-])(claude|anthropic|sonnet|opus|haiku|fable)(?:$|[\s/:_.-])/.test(text)) {
     return <ClaudeAI className="size-2.5" style={{ color: "#d97757" }} />;
   }
   if (/(?:^|[\s/:_-])(gpt|o1|o3|o4|codex|openai)(?:$|[\s/:_.-])/.test(text)) {
@@ -132,15 +143,16 @@ function renderModelFamilyBadge(
   if (/(?:^|[\s/:_-])(grok|xai)(?:$|[\s/:_.-])/.test(text)) {
     return <ProviderPackageIcon icon={xaiIcon} className="size-2.5" />;
   }
-  if (/(?:^|[\s/:_-])(deepseek)(?:$|[\s/:_.-])/.test(text)) {
-    return (
-      <span className="text-5xs font-bold leading-none" style={{ color: "#4d6bfe" }}>
-        D
-      </span>
-    );
-  }
   if (/(?:^|[\s/:_-])(ollama)(?:$|[\s/:_.-])/.test(text)) {
     return <OllamaIcon className="size-2.5 text-foreground" />;
+  }
+  const letterBadge = LETTER_BADGES.find((badge) => badge.pattern.test(text));
+  if (letterBadge) {
+    return (
+      <span className="text-5xs font-bold leading-none" style={{ color: letterBadge.color }}>
+        {letterBadge.letter}
+      </span>
+    );
   }
   return null;
 }
