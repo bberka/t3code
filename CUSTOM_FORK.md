@@ -44,7 +44,7 @@ Keep every change **as small as possible** so future rebases stay conflict-free.
    - `packages/contracts/src/providerInstance.ts`: add optional `iconUrl` to `ProviderInstanceConfig`.
    - `apps/web/src/providerInstances.ts`: pass custom `iconUrl` through `applyProviderInstanceBranding` for all drivers (including local `acpRegistry` instances like AgentPassage).
    - `apps/web/src/components/settings/ProviderInstanceCard.tsx`: add an `"Icon URL"` `SettingsRow` input under `"Display name"`.
-   - `apps/web/src/components/chat/ProviderInstanceIcon.tsx`: render `xaiIcon` for `grok`, render full-color `http(s)://` / `data:image/` custom `iconUrl` with error fallback, and show model-family brand icons (Gemini/Antigravity, Claude, OpenAI, Grok, DeepSeek, Ollama) as corner badges on multi-model providers.
+   - `apps/web/src/components/chat/ProviderInstanceIcon.tsx`: render `xaiIcon` for `grok`, render full-color `http(s)://` / `data:image/` custom `iconUrl` with error fallback, and show model-family brand icons (Gemini/Antigravity, Claude, OpenAI, Grok, Ollama, plus letter badges for DeepSeek, GLM, Kimi, MiniMax, Qwen, Nemotron, MiMo, Hunyuan) as corner badges on multi-model providers.
    - `apps/web/src/components/chat/ProviderModelPicker.tsx` + `apps/web/src/components/chat/ModelListRow.tsx`: pass `modelSlug` and `modelName` into `ProviderInstanceIcon`.
 
 ---
