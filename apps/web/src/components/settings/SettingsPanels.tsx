@@ -619,6 +619,10 @@ export function useSettingsRestore(onRestored?: () => void) {
     DEFAULT_UNIFIED_SETTINGS.continueThreadsAfterServerUpdate
       ? [gt`Continue threads after restarts`]
       : []),
+    ...(settings.balanceAccountsForNewThreads !==
+    DEFAULT_UNIFIED_SETTINGS.balanceAccountsForNewThreads
+      ? [gt`Balance accounts for new threads`]
+      : []),
     ...(isBackgroundActivityDirty ? [gt`Background activity`] : []),
     ...(settings.keepAwakeWhileAgentsWork !== DEFAULT_UNIFIED_SETTINGS.keepAwakeWhileAgentsWork
       ? [gt`Keep awake while agents work`]
@@ -758,6 +762,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       continueThreadsAfterServerUpdate: DEFAULT_UNIFIED_SETTINGS.continueThreadsAfterServerUpdate,
       backgroundActivity: DEFAULT_UNIFIED_SETTINGS.backgroundActivity,
       keepAwakeWhileAgentsWork: DEFAULT_UNIFIED_SETTINGS.keepAwakeWhileAgentsWork,
+      balanceAccountsForNewThreads: DEFAULT_UNIFIED_SETTINGS.balanceAccountsForNewThreads,
       backgroundActivityProfile: DEFAULT_UNIFIED_SETTINGS.backgroundActivityProfile,
       automaticGitFetchInterval: DEFAULT_UNIFIED_SETTINGS.automaticGitFetchInterval,
       providerHealthRefreshInterval: DEFAULT_UNIFIED_SETTINGS.providerHealthRefreshInterval,
@@ -2574,6 +2579,36 @@ export function MaintenanceSettingsPanel() {
                 updateSettings({ continueThreadsAfterServerUpdate: Boolean(checked) })
               }
               aria-label={gt`Continue threads after restarts`}
+            />
+          }
+        />
+        <SettingsRow
+          {...setting("balance-accounts-for-new-threads")}
+          serverScoped
+          settingKeys={["balanceAccountsForNewThreads"]}
+          description={gt`When you have several accounts of the same provider, start each new thread on the one with the most usage left. Existing threads stay on their account.`}
+          resetAction={
+            settings.balanceAccountsForNewThreads !==
+            DEFAULT_UNIFIED_SETTINGS.balanceAccountsForNewThreads ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset balance accounts for new threads to default`}
+                onClick={() =>
+                  updateSettings({
+                    balanceAccountsForNewThreads:
+                      DEFAULT_UNIFIED_SETTINGS.balanceAccountsForNewThreads,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <ScopedSwitch
+              settingKeys={["balanceAccountsForNewThreads"]}
+              checked={settings.balanceAccountsForNewThreads}
+              onCheckedChange={(checked) =>
+                updateSettings({ balanceAccountsForNewThreads: Boolean(checked) })
+              }
+              aria-label={gt`Balance accounts for new threads`}
             />
           }
         />
