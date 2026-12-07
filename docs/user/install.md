@@ -84,6 +84,7 @@ In **Settings → Providers**, select the machine running your agents. Choose **
 | **GitHub Copilot** | Install the [Copilot CLI](./providers-copilot.md) (`npm install -g @github/copilot`), then sign in from the Welcome page or Settings.   | [GitHub Copilot](./providers-copilot.md)  |
 | **ACP Registry**   | Add other agents in **Settings → Providers → Add provider → More agents**.                                                              | [ACP](./providers-acp.md)                 |
 
+- **Multiple instances**: Add extra provider instances for separate accounts, API keys, or custom endpoints (mark secret env vars as sensitive). Turn on **Settings → Maintenance → Balance accounts for new threads** to start each new thread on the instance of the same provider with the most usage left (it needs **Usage → Limits** data for at least two of them). Existing threads stay on their account, and it overrides the account you pick in the composer for a new thread's first message.
 ### Provider check timeouts
 
 If a working CLI times out, set `T3CODE_CODEX_PROBE_TIMEOUT_MS=60000` on the server or in [`service.env`](./background-service.md#configure-the-service-environment) and restart. Replace `CODEX` with `CLAUDE`, `CURSOR` (Grok Build), `ANTIGRAVITY`, `KIRO`, `FX`, `PI`, `MUSE`, `OPENCODE`, `COPILOT` or `ACP_REGISTRY`.
