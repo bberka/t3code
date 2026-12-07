@@ -890,7 +890,7 @@ const make = Effect.gen(function* () {
         providers: yield* providerRegistry.value.getProviders,
         isInstanceEnabled: (candidate) =>
           resolveProjectProviderInstanceEnabled(settings, projectId, candidate),
-        now: Date.now(),
+        now: yield* Clock.currentTimeMillis,
       });
       return instanceId === selection.instanceId
         ? command
