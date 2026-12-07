@@ -584,6 +584,21 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                       onValueChange={(value) => write({ keepAwakeWhileAgentsWork: value })}
                     />
                   </View>
+                  <View className="border-t border-border-subtle">
+                    <SettingsSwitchRow
+                      icon="person.2"
+                      label={gt`Balance accounts for new threads`}
+                      subtitle={managedSubtitle(
+                        "balanceAccountsForNewThreads",
+                        projectSelected
+                          ? gt`Environment-wide setting. Select All projects to change it.`
+                          : gt`Start each new thread on the account with the most usage left when you have several of the same provider.`,
+                      )}
+                      value={uniform("balanceAccountsForNewThreads")}
+                      disabled={disabledFor("balanceAccountsForNewThreads")}
+                      onValueChange={(value) => write({ balanceAccountsForNewThreads: value })}
+                    />
+                  </View>
                 </SettingsSection>
               </>
             ) : null}

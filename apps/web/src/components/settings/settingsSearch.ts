@@ -948,6 +948,15 @@ const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "balance-accounts-for-new-threads",
+    title: msg("Balance accounts for new threads"),
+    to: "/settings/maintenance",
+    scope: "environment-defaults",
+    searchTerms: [
+      msg("multiple accounts distribute load balance least used quota limits claude codex agy"),
+    ],
+  },
+  {
     id: "keep-awake-while-agents-work",
     title: msg("Keep awake while agents work"),
     to: "/settings/maintenance",

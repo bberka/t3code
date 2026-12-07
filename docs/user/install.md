@@ -95,7 +95,7 @@ Open **Settings → Providers** (web or desktop), select the environment, and en
 
 - **Binary path**: If a CLI isn't on the server's `PATH` (common with version managers), set **Binary path** in the provider's settings.
 - **Updates**: Click **Update now** on outdated provider cards (supports Homebrew, mise `latest`, npm/pnpm/Yarn/Bun/Volta/Vite+, or the CLI's own updater; update Nix, Chocolatey, or pinned mise installs manually).
-- **Multiple instances**: Add extra provider instances for separate accounts, API keys, or custom endpoints (mark secret env vars as sensitive).
+- **Multiple instances**: Add extra provider instances for separate accounts, API keys, or custom endpoints (mark secret env vars as sensitive). Turn on **Settings → Maintenance → Balance accounts for new threads** to start each new thread on the instance of the same provider with the most usage left (it needs **Usage → Limits** data for at least two of them). Existing threads stay on their account, and it overrides the account you pick in the composer for a new thread's first message.
 
 ### Provider check timeouts
 

@@ -893,7 +893,8 @@ function MaintenanceSections(props: {
     key:
       | "enableProviderUpdateChecks"
       | "continueThreadsAfterServerUpdate"
-      | "keepAwakeWhileAgentsWork",
+      | "keepAwakeWhileAgentsWork"
+      | "balanceAccountsForNewThreads",
     title: string,
     description: string,
   ) => ReactNode;
@@ -937,6 +938,15 @@ function MaintenanceSections(props: {
           m(
             msg(
               "Stop the computer from sleeping while agents work. Closing a laptop lid still sleeps it.",
+            ),
+          ),
+        )}
+        {props.toggle(
+          "balanceAccountsForNewThreads",
+          m(msg("Balance accounts for new threads")),
+          m(
+            msg(
+              "Start each new thread on the account with the most usage left when you have several of the same provider.",
             ),
           ),
         )}

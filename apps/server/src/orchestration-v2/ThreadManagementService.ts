@@ -80,6 +80,8 @@ import {
 import { contextBoundaryOrdinal } from "./contextBoundary.ts";
 import * as LegacyV1ThreadImporter from "./legacy/LegacyV1ThreadImporter.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import { pickLeastUsedInstance } from "../provider/accountBalancing.ts";
 import { ThreadWorktreeRestore } from "../workspace/restoreMissingWorktree.ts";
 import { checkOutput, outputRequestProblem } from "./runOutput.ts";
 import { routineSpan } from "@t3tools/shared/observability";
@@ -657,6 +659,7 @@ const make = Effect.gen(function* () {
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const receipts = yield* CommandReceiptStore.CommandReceiptStoreV2;
   const worktreeRestore = yield* ThreadWorktreeRestore;
+  const providerRegistry = yield* Effect.serviceOption(ProviderRegistry.ProviderRegistry);
 
   const assertProviderInstanceEnabled: ThreadManagementServiceShape["assertProviderInstanceEnabled"] =
     (input) =>
@@ -852,10 +855,55 @@ const make = Effect.gen(function* () {
     }
   };
 
-  const dispatch: ThreadManagementServiceShape["dispatch"] = (command) =>
-    ensureCommandTranscripts(command).pipe(
-      Effect.andThen(assertDispatchTargetEnabled(command)),
-      Effect.andThen(orchestrator.dispatch(command)),
+  // Only a thread with no history may move accounts: imported, forked and later turns need theirs.
+  const balanceNewThreadAccount = Effect.fn("orchestrationV2.threadManagement.balanceAccount")(
+    function* (command: OrchestrationV2ServerCommand) {
+      if (command.type !== "thread.create" && command.type !== "message.dispatch") return command;
+      if (Option.isNone(providerRegistry)) return command;
+      const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
+      if (!settings.balanceAccountsForNewThreads) return command;
+      let selection: ModelSelection;
+      let projectId: ProjectId;
+      if (command.type === "thread.create") {
+        if (command.importedNativeThread !== undefined) return command;
+        selection = command.modelSelection;
+        projectId = command.projectId;
+      } else {
+        const projection = yield* orchestrator
+          .getThreadRecords(command.threadId, ["runs"])
+          .pipe(Effect.option);
+        if (Option.isNone(projection)) return command;
+        const { thread, runs } = projection.value;
+        if (
+          runs.length > 0 ||
+          thread.activeProviderThreadId !== null ||
+          thread.forkedFrom !== null ||
+          thread.historyOrigin === "v1_import"
+        ) {
+          return command;
+        }
+        selection = command.modelSelection ?? thread.modelSelection;
+        projectId = thread.projectId;
+      }
+      const instanceId = pickLeastUsedInstance({
+        selection,
+        providers: yield* providerRegistry.value.getProviders,
+        isInstanceEnabled: (candidate) =>
+          resolveProjectProviderInstanceEnabled(settings, projectId, candidate),
+        now: Date.now(),
+      });
+      return instanceId === selection.instanceId
+        ? command
+        : { ...command, modelSelection: { ...selection, instanceId } };
+    },
+  );
+
+  const dispatch: ThreadManagementServiceShape["dispatch"] = (input) =>
+    ensureCommandTranscripts(input).pipe(
+      Effect.andThen(balanceNewThreadAccount(input)),
+      Effect.flatMap((command) =>
+        assertDispatchTargetEnabled(command).pipe(Effect.andThen(orchestrator.dispatch(command))),
+      ),
     );
 
   const getProjectThreadRecords: ThreadManagementServiceShape["getProjectThreadRecords"] = (
