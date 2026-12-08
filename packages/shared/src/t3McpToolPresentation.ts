@@ -458,6 +458,7 @@ const T3_MCP_TOOL_DEFINITIONS = {
     ["Delete", "Deleting", "Deleted", "a Home Screen widget"],
     "widget-delete",
   ),
+  t3_elevated_run: tool(["Run", "Running", "Ran", "an elevated task"], "environment-update"),
   t3_mcp_servers_read: tool(["List", "Listing", "Listed", "MCP servers"], "mcp-server-list"),
   t3_mcp_server_update: tool(
     ["Set up", "Setting up", "Set up", "an MCP server"],
