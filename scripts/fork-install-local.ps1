@@ -30,16 +30,16 @@ $helper = Join-Path $PSScriptRoot ".fork-pack-asar.tmp.mjs"
 $helperSource = @'
 import { cpSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import asar from "@electron/asar";
+import { createPackageWithOptions, extractAll } from "@electron/asar";
 
 const [baseAsar, overlaySrc, overlayDest, stageDir, outAsar] = process.argv.slice(2);
 rmSync(stageDir, { recursive: true, force: true });
 mkdirSync(stageDir, { recursive: true });
-asar.extractAll(baseAsar, stageDir);
+extractAll(baseAsar, stageDir);
 const dest = join(stageDir, overlayDest);
 rmSync(dest, { recursive: true, force: true });
 cpSync(overlaySrc, dest, { recursive: true, filter: (src) => !src.endsWith(".map") });
-await asar.createPackageWithOptions(stageDir, outAsar, { unpackDir: "{*.node,*.dll,*.so,*.so.*}" });
+await createPackageWithOptions(stageDir, outAsar, { unpackDir: "{*.node,*.dll,*.so,*.so.*}" });
 rmSync(stageDir, { recursive: true, force: true });
 '@
 
