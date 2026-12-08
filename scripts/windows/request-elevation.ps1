@@ -49,6 +49,10 @@ function Get-Requester {
 
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 [System.Windows.Forms.Application]::EnableVisualStyles()
+# Appears without taking focus, so keys and clicks aimed at the window the user was in cannot land here.
+if (-not ('ElevationPromptForm' -as [type])) {
+  Add-Type -WarningAction SilentlyContinue -ReferencedAssemblies System.Windows.Forms -TypeDefinition 'public class ElevationPromptForm : System.Windows.Forms.Form { protected override bool ShowWithoutActivation { get { return true; } } }'
+}
 $font = { param($size, $style) [System.Drawing.Font]::new("Segoe UI", [single]$size, [System.Drawing.FontStyle]$style) }
 $rgb = { param($r, $g, $b) [System.Drawing.Color]::FromArgb($r, $g, $b) }
 
@@ -75,7 +79,7 @@ $clear = [System.Drawing.Color]::Transparent
 $requester = Get-Requester
 $workDir = if ($Cwd) { $Cwd } else { (Get-Location).Path }
 
-$form = [System.Windows.Forms.Form]@{
+$form = [ElevationPromptForm]@{
   Text = 'Administrator access request'
   ClientSize = [System.Drawing.Size]::new(680, 560)
   StartPosition = 'CenterScreen'; TopMost = $true; ShowInTaskbar = $true
@@ -110,10 +114,14 @@ $box = [System.Windows.Forms.TextBox]@{
   Multiline = $true; ReadOnly = $true; ScrollBars = 'Both'; WordWrap = $false; BorderStyle = 'None'
   BackColor = $codeBg; ForeColor = $codeFg
   Font = [System.Drawing.Font]::new('Cascadia Mono', 10)
-  Left = 24; Top = 240; Width = 632; Height = 222
+  Left = 24; Top = 240; Width = 632; Height = 194
 }
 if ($box.Font.Name -ne 'Cascadia Mono') { $box.Font = [System.Drawing.Font]::new('Consolas', 10) }
 
+$confirm = [System.Windows.Forms.CheckBox]@{
+  Text = 'I have read this script and want it to run as administrator'
+  Left = 24; Top = 444; Width = 632; Height = 28; ForeColor = $ink; BackColor = $bg; TabStop = $false
+}
 $footer = [System.Windows.Forms.Panel]@{ Left = 0; Top = 480; Width = 680; Height = 80; BackColor = $footerBg }
 $footerRule = [System.Windows.Forms.Panel]@{ Left = 0; Top = 480; Width = 680; Height = 1; BackColor = $footerLine }
 $countdown = [System.Windows.Forms.Label]@{ Left = 24; Top = 18; Width = 340; Height = 40; ForeColor = $muted; BackColor = $clear; TextAlign = 'MiddleLeft' }
@@ -129,7 +137,7 @@ $allow = [System.Windows.Forms.Button]@{
 $allow.FlatAppearance.BorderSize = 0
 $footer.Controls.AddRange(@($countdown, $deny, $allow))
 
-$form.Controls.AddRange(@($header, $headerLine, (& $caption 'WHY' 96), $reasonText, (& $caption 'RUNS IN' 172), $whereText, (& $caption 'SCRIPT' 220), $box, $footerRule, $footer))
+$form.Controls.AddRange(@($header, $headerLine, (& $caption 'WHY' 96), $reasonText, (& $caption 'RUNS IN' 172), $whereText, (& $caption 'SCRIPT' 220), $box, $confirm, $footerRule, $footer))
 # No default button: a stray Enter or Space meant for another window must not answer the prompt.
 $form.CancelButton = $deny
 $form.ActiveControl = $box
@@ -138,18 +146,19 @@ $form.ActiveControl = $box
 # cannot answer the request, and the prompt denies itself when nobody answers.
 $state = @{ Left = $TimeoutSeconds; Armed = 0 }
 $deny.Enabled = $false; $allow.Enabled = $false
+$confirm.Add_CheckedChanged({ $allow.Enabled = ($confirm.Checked -and $state.Armed -ge 2) }.GetNewClosure())
 $countdown.Text = "Denies itself in $TimeoutSeconds s if you do nothing."
 $timer = [System.Windows.Forms.Timer]@{ Interval = 1000 }
 $timer.Add_Tick({
     $state.Left--
     $state.Armed++
-    if ($state.Armed -ge 2) { $deny.Enabled = $true; $allow.Enabled = $true }
+    if ($state.Armed -ge 2) { $deny.Enabled = $true; $allow.Enabled = $confirm.Checked }
     if ($state.Left -le 0) { $form.DialogResult = 'No'; $form.Close(); return }
     $countdown.Text = "Denies itself in $($state.Left) s if you do nothing."
   }.GetNewClosure())
 
 if ($PreviewPng) {
-  $deny.Enabled = $true; $allow.Enabled = $true
+  $deny.Enabled = $true; $allow.Enabled = $true; $confirm.Checked = $true
   $form.Show(); $box.Select(0, 0)
   [System.Windows.Forms.Application]::DoEvents()
   Start-Sleep -Milliseconds 400
@@ -162,7 +171,7 @@ if ($PreviewPng) {
 }
 
 $timer.Start()
-$form.Add_Shown({ $form.Activate(); $box.Select(0, 0) })
+$form.Add_Shown({ $box.Select(0, 0) })
 $answer = $form.ShowDialog()
 $timer.Dispose(); $form.Dispose()
 if ($answer -ne 'Yes') {
