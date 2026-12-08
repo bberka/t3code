@@ -1,12 +1,13 @@
 import { OrchestratorMcpFailure } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { Tool, Toolkit } from "effect/ai";
+import * as FileSystem from "effect/FileSystem";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 
-export const ELEVATED_TASK_FOLDER = "\\T3Elevated\\";
+export const ELEVATED_TASK = "\\T3Elevated\\Run";
 
 const ElevatedRunTool = Tool.make("t3_elevated_run", {
   failure: OrchestratorMcpFailure,
@@ -15,26 +16,22 @@ const ElevatedRunTool = Tool.make("t3_elevated_run", {
     McpInvocationContext.McpInvocationContext,
     ThreadManagementService.ThreadManagementService,
     ChildProcessSpawner.ChildProcessSpawner,
+    FileSystem.FileSystem,
   ],
   description:
-    "Windows only. Run an administrator action the user registered ahead of time as a scheduled task in the T3Elevated folder. The user is asked to approve each run in T3 Code. Omit `task` to list the registered tasks. Use only when an action needs admin rights, such as stopping an elevated service, and say why in `reason`.",
+    "Windows only. Run a PowerShell script as administrator after the user reads it and approves it in T3 Code. Call it when a command failed with access denied or needs admin rights (services, HKLM, Program Files, elevated processes). Keep the script minimal. `reason` says why it is needed and is shown with the script.",
   parameters: Schema.Struct({
-    task: Schema.optionalKey(
-      Schema.String.annotate({ description: "Registered task name. Omit to list them." }),
-    ),
+    script: Schema.String.annotate({
+      description: "PowerShell script to run elevated. The user reads it before approving.",
+    }),
+    cwd: Schema.optionalKey(Schema.String.annotate({ description: "Working directory." })),
     reason: Schema.optionalKey(
-      Schema.String.annotate({ description: "Shown to the user in the approval prompt." }),
+      Schema.String.annotate({ description: "Why admin is needed. Shown with the script." }),
     ),
   }),
   success: Schema.Struct({
-    tasks: Schema.Array(Schema.String),
-    ran: Schema.optionalKey(
-      Schema.Struct({
-        task: Schema.String,
-        status: Schema.String,
-        lastResult: Schema.String,
-      }),
-    ),
+    exitCode: Schema.optionalKey(Schema.Number),
+    output: Schema.optionalKey(Schema.String),
     note: Schema.optionalKey(Schema.String),
   }),
 }).annotate(Tool.Destructive, true);
