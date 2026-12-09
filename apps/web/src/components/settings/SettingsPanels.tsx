@@ -667,6 +667,9 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.closeTerminalsOnSettle !== DEFAULT_UNIFIED_SETTINGS.closeTerminalsOnSettle
       ? [gt`Close terminals on settle`]
       : []),
+    ...(settings.terminalShell !== DEFAULT_UNIFIED_SETTINGS.terminalShell
+      ? [gt`Terminal shell`]
+      : []),
     ...(settings.confirmQuit !== DEFAULT_UNIFIED_SETTINGS.confirmQuit ? [gt`Quit shortcut`] : []),
     ...(isTextGenerationModelDirty ? [gt`Text generation model`] : []),
     ...(settings.threadTitleInstructions !== DEFAULT_UNIFIED_SETTINGS.threadTitleInstructions
@@ -785,6 +788,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       confirmThreadDelete: DEFAULT_UNIFIED_SETTINGS.confirmThreadDelete,
       confirmThreadUnpin: DEFAULT_UNIFIED_SETTINGS.confirmThreadUnpin,
       closeTerminalsOnSettle: DEFAULT_UNIFIED_SETTINGS.closeTerminalsOnSettle,
+      terminalShell: DEFAULT_UNIFIED_SETTINGS.terminalShell,
       confirmQuit: DEFAULT_UNIFIED_SETTINGS.confirmQuit,
       textGenerationModelSelection: DEFAULT_UNIFIED_SETTINGS.textGenerationModelSelection,
       threadTitleInstructions: DEFAULT_UNIFIED_SETTINGS.threadTitleInstructions,
@@ -871,6 +875,159 @@ function AutoSettleDaysInput({
         }
       }}
       aria-label={gt`Days of inactivity before auto-settle`}
+    />
+  );
+}
+
+const CUSTOM_TERMINAL_SHELL_VALUE = "__custom__";
+
+const WINDOWS_TERMINAL_SHELL_PRESETS = [
+  { value: "", label: msg("System default") },
+  { value: "pwsh.exe", label: msg("PowerShell 7 (pwsh)") },
+  { value: "powershell.exe", label: msg("Windows PowerShell") },
+  { value: "cmd.exe", label: msg("Command Prompt (cmd)") },
+  { value: "C:\\Program Files\\Git\\bin\\bash.exe", label: msg("Git Bash") },
+  { value: "wsl.exe", label: msg("WSL") },
+] as const;
+
+const POSIX_TERMINAL_SHELL_PRESETS = [
+  { value: "", label: msg("System default") },
+  { value: "/bin/zsh", label: msg("Zsh (/bin/zsh)") },
+  { value: "/bin/bash", label: msg("Bash (/bin/bash)") },
+  { value: "fish", label: msg("Fish") },
+  { value: "/bin/sh", label: msg("POSIX sh (/bin/sh)") },
+] as const;
+
+function TerminalShellSettingRow() {
+  const gt = useGT();
+  const m = useMessages();
+  const setting = useSearchableSetting();
+  const { connectedEnvironments, targets } = useSettingsScope();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const mixed = useScopedSettingsMixed(["terminalShell"]);
+  const [editingCustom, setEditingCustom] = useState(false);
+  const edited = useRef(false);
+  const draft = useRef("");
+
+  const environmentOs = connectedEnvironments[0]?.serverConfig?.environment.platform.os;
+  const isWindows =
+    environmentOs !== undefined && environmentOs !== "unknown"
+      ? environmentOs === "windows"
+      : /win/i.test(navigator.platform);
+  const presets = isWindows ? WINDOWS_TERMINAL_SHELL_PRESETS : POSIX_TERMINAL_SHELL_PRESETS;
+  const scopeKey = targets.map((target) => target.environmentId).join(",");
+  const currentShell = mixed ? "" : settings.terminalShell;
+  const matchedPreset = presets.find(
+    (preset) =>
+      preset.value === currentShell ||
+      (isWindows && preset.value.toLowerCase() === currentShell.toLowerCase()),
+  );
+  const showCustomInput = !mixed && (editingCustom || (currentShell !== "" && !matchedPreset));
+  const selectValue = mixed
+    ? "__mixed__"
+    : showCustomInput
+      ? CUSTOM_TERMINAL_SHELL_VALUE
+      : (matchedPreset?.value ?? "");
+  const selectedLabel = mixed
+    ? gt`Mixed`
+    : showCustomInput
+      ? gt`Custom...`
+      : matchedPreset
+        ? m(matchedPreset.label)
+        : gt`System default`;
+
+  const commitCustomValue = (rawValue: string) => {
+    const value = rawValue.trim();
+    if (edited.current && (mixed || value !== settings.terminalShell)) {
+      updateSettings({ terminalShell: value });
+    }
+    edited.current = false;
+  };
+
+  return (
+    <SettingsRow
+      {...setting("terminal-shell")}
+      description={
+        <T>
+          Shell executable for new integrated terminals. Applies when opening new terminals; choose
+          Custom to enter any executable path.
+        </T>
+      }
+      serverScoped
+      settingKeys={["terminalShell"]}
+      resetAction={
+        mixed || settings.terminalShell !== "" ? (
+          <SettingResetButton
+            ariaLabel={gt`Reset terminal shell to default`}
+            onClick={() => {
+              setEditingCustom(false);
+              updateSettings({ terminalShell: "" });
+            }}
+          />
+        ) : null
+      }
+      control={
+        <div className="flex w-full flex-col items-end gap-2 sm:w-auto">
+          <Select
+            value={selectValue}
+            onValueChange={(value) => {
+              if (value === null || value === "__mixed__") return;
+              if (value === CUSTOM_TERMINAL_SHELL_VALUE) {
+                setEditingCustom(true);
+                return;
+              }
+              setEditingCustom(false);
+              updateSettings({ terminalShell: value });
+            }}
+          >
+            <SelectTrigger size="sm" className="w-full sm:w-52" aria-label={gt`Terminal shell`}>
+              <SelectValue>{selectedLabel}</SelectValue>
+            </SelectTrigger>
+            <SelectPopup align="end" alignItemWithTrigger={false}>
+              {presets.map((preset) => (
+                <SelectItem hideIndicator key={preset.value || "__default__"} value={preset.value}>
+                  {m(preset.label)}
+                </SelectItem>
+              ))}
+              <SelectItem hideIndicator value={CUSTOM_TERMINAL_SHELL_VALUE}>
+                {gt`Custom...`}
+              </SelectItem>
+            </SelectPopup>
+          </Select>
+          {showCustomInput ? (
+            <Input
+              key={`${scopeKey}:${currentShell}`}
+              className="w-full sm:w-64"
+              aria-label={gt`Custom terminal shell path`}
+              autoCapitalize="none"
+              spellCheck={false}
+              placeholder={
+                isWindows
+                  ? gt`e.g. C:\\Program Files\\PowerShell\\7\\pwsh.exe`
+                  : gt`e.g. /usr/bin/fish`
+              }
+              defaultValue={currentShell}
+              onFocus={(event) => {
+                draft.current = event.target.value;
+              }}
+              onChange={(event) => {
+                edited.current = true;
+                draft.current = resolvePastedPath(draft.current, event.target.value);
+                event.target.value = draft.current;
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.currentTarget.blur();
+                }
+              }}
+              onBlur={(event) => {
+                commitCustomValue(event.target.value);
+              }}
+            />
+          ) : null}
+        </div>
+      }
     />
   );
 }
@@ -1191,6 +1348,10 @@ export function GeneralSettingsPanel() {
             }
           />
         ) : null}
+      </SettingsSection>
+
+      <SettingsSection id="terminal" title={gt`Terminal`}>
+        <TerminalShellSettingRow />
       </SettingsSection>
 
       <SettingsSection id="display" title={gt`Display`}>

@@ -1040,6 +1040,12 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("settle kill stop running terminal shell console processes")],
   },
   {
+    id: "terminal-shell",
+    title: msg("Terminal shell"),
+    to: "/settings/general",
+    searchTerms: [msg("terminal emulator shell powershell pwsh cmd bash git bash wsl zsh fish")],
+  },
+  {
     id: "quit-confirmation",
     title: msg("Quit shortcut"),
     to: "/settings/general",
