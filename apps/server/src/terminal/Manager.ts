@@ -800,7 +800,13 @@ function shellCandidateFromCommand(
 ): ShellCandidate | null {
   if (!command || command.length === 0) return null;
   const shellName = basenameForPlatform(command, platform).toLowerCase();
-  if (platform === "win32" && (shellName === "pwsh.exe" || shellName === "powershell.exe")) {
+  if (
+    platform === "win32" &&
+    (shellName === "pwsh.exe" ||
+      shellName === "pwsh" ||
+      shellName === "powershell.exe" ||
+      shellName === "powershell")
+  ) {
     return { shell: command, args: ["-NoLogo", "-NoExit", "-Command", POWERSHELL_UTF8_SETUP] };
   }
   if (platform === "win32" && (shellName === "bash.exe" || shellName === "bash")) {
@@ -2147,6 +2153,7 @@ interface TerminalManagerOptions {
   historyByteLimit?: number;
   ptyAdapter: PtyAdapter.PtyAdapter["Service"];
   shellResolver?: () => string;
+  getConfiguredTerminalShell?: () => Effect.Effect<string | undefined>;
   env?: NodeJS.ProcessEnv;
   managedBinaryCacheDir?: string;
   managedBinaryToolsDir?: string;
@@ -2310,6 +2317,11 @@ export const make = Effect.fn("TerminalManager.make")(function* (
     registerTerminalProcesses: portDiscovery.registerTerminalProcesses,
     unregisterTerminal: portDiscovery.unregisterTerminal,
     resolveProviderInstanceEnvironment,
+    getConfiguredTerminalShell: () =>
+      serverSettings.getSettings.pipe(
+        Effect.map((settings) => settings.terminalShell || undefined),
+        Effect.orElseSucceed(() => undefined),
+      ),
   });
 });
 
@@ -3650,11 +3662,17 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       increment(terminalSessionsTotal, { lifecycle: eventType }).pipe(
         Effect.andThen(
           Effect.gen(function* () {
+            const configuredTerminalShell =
+              session.runtimeEnv?.T3CODE_TERMINAL_SHELL !== undefined
+                ? session.runtimeEnv.T3CODE_TERMINAL_SHELL
+                : ((options.getConfiguredTerminalShell
+                    ? yield* options.getConfiguredTerminalShell().pipe(withShellPreparationTimeout)
+                    : undefined) ?? baseEnv.T3CODE_TERMINAL_SHELL);
             const shellCandidates = yield* resolveShellCandidates(
               shellResolver,
               platform,
               baseEnv,
-              session.runtimeEnv?.T3CODE_TERMINAL_SHELL ?? baseEnv.T3CODE_TERMINAL_SHELL,
+              configuredTerminalShell,
             ).pipe(
               Effect.provideService(FileSystem.FileSystem, fileSystem),
               withShellPreparationTimeout,
