@@ -47,6 +47,11 @@ Keep every change **as small as possible** so future rebases stay conflict-free.
    - `apps/web/src/components/chat/ProviderInstanceIcon.tsx`: render `xaiIcon` for `grok`, render full-color `http(s)://` / `data:image/` custom `iconUrl` with error fallback, and show model-family brand icons (Gemini/Antigravity, Claude, OpenAI, Grok, Ollama, plus letter badges for DeepSeek, GLM, Kimi, MiniMax, Qwen, Nemotron, MiMo, Hunyuan) as corner badges on multi-model providers.
    - `apps/web/src/components/chat/ProviderModelPicker.tsx` + `apps/web/src/components/chat/ModelListRow.tsx`: pass `modelSlug` and `modelName` into `ProviderInstanceIcon`.
 
+8. **`feat: add terminalShell setting to choose the integrated terminal shell`**
+   - `packages/contracts/src/settings.ts`: add `terminalShell` (default `""`) to `ServerSettings` and `ServerSettingsPatch`.
+   - `apps/server/src/terminal/Manager.ts`: read `settings.terminalShell` in `TerminalManager.make` (overriding `baseEnv.T3CODE_TERMINAL_SHELL` while still respecting per-session `runtimeEnv.T3CODE_TERMINAL_SHELL`), and match extensionless `pwsh`/`powershell` names on Windows.
+   - `apps/web/src/components/settings/SettingsPanels.tsx` + `apps/web/src/components/settings/settingsSearch.ts`: add `"Terminal"` section and `"Terminal shell"` preset picker + custom path input in General Settings, reset-to-default, and settings search entry.
+
 ---
 
 ## Agent Runbook: "Sync fork to latest nightly and update my local install"
