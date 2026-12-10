@@ -803,6 +803,7 @@ describe("pools", () => {
     expect(session).toMatchObject({
       id: "five_hour",
       remainingPercent: 40,
+      totalRemainingPercent: 80,
       usedPercent: 60,
       pace: "under",
       paceRemainingPercent: 30,
@@ -813,7 +814,12 @@ describe("pools", () => {
       ["env-a:hub:a", 40],
       ["env-a:hub:b", 20],
     ]);
-    expect(week).toMatchObject({ id: "seven_day", remainingPercent: 80, members: [{}] });
+    expect(week).toMatchObject({
+      id: "seven_day",
+      remainingPercent: 80,
+      totalRemainingPercent: 80,
+      members: [{}],
+    });
     // Codex reports `primary` for both its five-hour and (on Go) monthly window.
     const mixed = collectLimitPools(
       [

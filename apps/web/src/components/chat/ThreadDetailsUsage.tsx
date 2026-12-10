@@ -298,6 +298,7 @@ function PoolRow({ window, now }: { readonly window: LimitPoolWindow; readonly n
   const m = useMessages();
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const left = window.remainingPercent;
+  const totalLeft = window.totalRemainingPercent;
   const accounts = window.members.length;
   const from = poolSources(window);
   const sourceLabels = [...from.hubs, ...(from.signedIn ? [gt`Signed-in accounts`] : [])];
@@ -325,16 +326,16 @@ function PoolRow({ window, now }: { readonly window: LimitPoolWindow; readonly n
       fill={left}
       tone={limitTone(left)}
       tick={window.paceRemainingPercent}
-      value={`${left}%`}
-      ariaValue={gt`${{ left }}% left`}
+      value={`${totalLeft}%`}
+      ariaValue={gt`${{ left: totalLeft }}% left`}
       description={details}
       opensUsage
       tooltip={
         <>
           <span className="text-foreground">
             {accounts > 1
-              ? gt`${{ label: window.label }}: ${{ left }}% left across ${{ accounts }} accounts`
-              : gt`${{ label: window.label }}: ${{ left }}% left`}
+              ? gt`${{ label: window.label }}: ${{ left: totalLeft }}% left across ${{ accounts }} accounts`
+              : gt`${{ label: window.label }}: ${{ left: totalLeft }}% left`}
           </span>
           {details.map((detail) => (
             <span key={detail} className="text-muted-foreground">

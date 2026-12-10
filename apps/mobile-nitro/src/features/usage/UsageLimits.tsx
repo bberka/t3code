@@ -192,7 +192,7 @@ function PoolWindowCard(props: {
           )}
           <View layout={{ flexDirection: "row", alignItems: "baseline", gap: 6 }}>
             <Text fontSize={30} fontWeight="bold" color={theme.foreground}>
-              {`${pool.remainingPercent}%`}
+              {`${pool.totalRemainingPercent}%`}
             </Text>
             <Text fontSize={14} color={theme.secondary}>
               {m(msg({ context: "follows a bold percentage, as in 40% left" })`left`)}

@@ -217,7 +217,7 @@ function PoolWindowCard({
             <Text className="text-sm leading-(--text-3xl--line-height) text-foreground-muted">
               <T>
                 <Text className="text-3xl font-t3-bold tabular-nums text-foreground">
-                  <Var>{pool.remainingPercent}</Var>%
+                  <Var>{pool.totalRemainingPercent}</Var>%
                 </Text>{" "}
                 left
               </T>
