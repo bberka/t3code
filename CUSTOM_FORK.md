@@ -57,6 +57,10 @@ Keep every change **as small as possible** so future rebases stay conflict-free.
    - `apps/desktop/src/window/DesktopWindow.ts`: on Windows/Linux, intercept main window `close` when not already quitting and defer `electronApp.quit` so the confirmation dialog runs while the window is still open.
    - `apps/desktop/src/app/DesktopApp.ts`, `DesktopStartupRecovery.ts`, `DesktopBackendPool.ts`: mark `quitting = true` before programmatic error/recovery quits so they bypass the prompt.
 
+10. **`feat(usage): show additive remaining percent across pooled accounts`**
+    - `packages/shared/src/usageLimits.ts` (+ `usageLimits.test.ts`): add `totalRemainingPercent` to `LimitPoolWindow` as the rounded sum of each member account's remaining percentage (e.g. `200%` for 2 full accounts, `500%` for 5), while keeping normalized `remainingPercent` (`0–100%`) for bar widths, tones, and pace markers.
+    - `apps/web/src/components/usage/UsageLimitsPooled.tsx`, `apps/web/src/components/chat/ThreadDetailsUsage.tsx`, `apps/mobile/src/features/usage/UsageLimitsPooled.tsx`, `apps/mobile-nitro/src/features/usage/UsageLimits.tsx`: render `pool.totalRemainingPercent` in pooled usage headlines and tooltips.
+
 ---
 
 ## Agent Runbook: "Sync fork to latest nightly and update my local install"
