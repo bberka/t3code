@@ -212,7 +212,7 @@ function PoolWindowRow(props: {
         <Text fontSize={14} fontWeight="medium" color={theme.foreground}>
           {showUsed
             ? m(msg`${{ used: usageLimitDisplayPercent(pool.remainingPercent, true) }}% used`)
-            : m(msg`${{ remaining: pool.remainingPercent }}% left`)}
+            : m(msg`${{ remaining: pool.totalRemainingPercent }}% left`)}
         </Text>
         {single ? <Icon name="chevron.right" size={12} color={theme.tertiary} /> : null}
       </View>
