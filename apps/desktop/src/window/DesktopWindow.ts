@@ -420,6 +420,7 @@ export const make = Effect.gen(function* () {
   const context = yield* Effect.context<DesktopWindowRuntimeServices>();
   const runFork = Effect.runForkWith(context);
   const runPromise = Effect.runPromiseWith(context);
+  const runSync = Effect.runSyncWith(context);
   const mainWindowMutex = yield* Semaphore.make(1);
   const pendingMainReveals = new WeakMap<Electron.BrowserWindow, Effect.Effect<void>>();
   const revealMain = Effect.fn("desktop.window.revealMain")((window: Electron.BrowserWindow) =>
@@ -952,8 +953,13 @@ export const make = Effect.gen(function* () {
     window.on("move", scheduleBoundsPersist);
     window.on("maximize", scheduleBoundsPersist);
     window.on("unmaximize", scheduleBoundsPersist);
-    window.on("close", () => {
+    window.on("close", (event) => {
       runFork(flushBoundsPersist);
+      // On Windows/Linux, closing the main window quits the app; route through before-quit so the quit confirmation runs while the window is still open.
+      if (environment.platform !== "darwin" && !runSync(Ref.get(desktopState.quitting))) {
+        event?.preventDefault();
+        runFork(Effect.yieldNow.pipe(Effect.andThen(electronApp.quit)));
+      }
     });
 
     if (environment.platform === "darwin") {

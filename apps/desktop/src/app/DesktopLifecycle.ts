@@ -17,6 +17,7 @@ import { stopChildProcessesBeforeExit, stopZygotesBeforeExit } from "./DesktopEx
 import { makeComponentLogger } from "./DesktopObservability.ts";
 import * as DesktopShutdown from "./DesktopShutdown.ts";
 import * as ElectronApp from "../electron/ElectronApp.ts";
+import * as ElectronDialog from "../electron/ElectronDialog.ts";
 import * as ElectronProtocol from "../electron/ElectronProtocol.ts";
 import * as ElectronTheme from "../electron/ElectronTheme.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
@@ -45,10 +46,11 @@ export type DesktopLifecycleRuntimeServices =
 
 type DesktopLifecycleRegistrationServices =
   | DesktopLifecycleRuntimeServices
+  | ElectronDialog.ElectronDialog
   | ElectronWindow.ElectronWindow;
 
 /**
- * @effect-expect-leaking DesktopEnvironment | DesktopShutdown | DesktopState | DesktopWindow | ElectronApp | ElectronTheme | ElectronWindow
+ * @effect-expect-leaking DesktopEnvironment | DesktopShutdown | DesktopState | DesktopWindow | ElectronApp | ElectronDialog | ElectronTheme | ElectronWindow
  */
 export class DesktopLifecycle extends Context.Service<
   DesktopLifecycle,
@@ -105,9 +107,47 @@ const requestDesktopShutdownAndWait = Effect.fn("desktop.lifecycle.requestShutdo
 );
 
 interface QuitState {
-  phase: "running" | "waiting" | "allowed";
+  phase: "running" | "confirming" | "waiting" | "allowed";
   waitingSinceNanos: bigint;
 }
+
+const confirmQuit = Effect.fn("desktop.lifecycle.confirmQuit")(function* () {
+  const electronDialog = yield* ElectronDialog.ElectronDialog;
+  const electronWindow = yield* ElectronWindow.ElectronWindow;
+  const environment = yield* DesktopEnvironment.DesktopEnvironment;
+  const owner = Option.getOrUndefined(yield* electronWindow.focusedMainOrFirst);
+  if (
+    owner !== undefined &&
+    !owner.isDestroyed() &&
+    typeof owner.getOpacity === "function" &&
+    owner.getOpacity() < 1
+  ) {
+    owner.setOpacity(1);
+  }
+  const appName = environment.displayName ?? "T3 Code";
+  const result = yield* electronDialog
+    .showMessageBox(
+      {
+        type: "question",
+        title: `Quit ${appName}?`,
+        message: `Are you sure you want to quit ${appName}?`,
+        detail: "Any running agents or local sessions will be stopped.",
+        buttons: ["Cancel", "Quit"],
+        defaultId: 0,
+        cancelId: 0,
+        noLink: true,
+      },
+      owner,
+    )
+    .pipe(
+      Effect.catch((error) =>
+        logLifecycleError("quit confirmation dialog failed; keeping app open", { error }).pipe(
+          Effect.as({ response: 0, checkboxChecked: false }),
+        ),
+      ),
+    );
+  return result.response === 1;
+});
 
 // Longer than a backend's stop budget (SIGTERM, 5s grace, SIGKILL, 1s wait),
 // so a double Cmd-Q at the start of a normal quit cannot cut the backend stop
@@ -159,14 +199,31 @@ function handleBeforeQuit(
   }
 
   event.preventDefault();
+  if (quit.phase === "confirming") {
+    return;
+  }
   if (quit.phase === "waiting") {
     void runEffect(exitIfShutdownStalled(quit, "before-quit"));
     return;
   }
+
+  quit.phase = "confirming";
   void runEffect(
     Effect.gen(function* () {
       const state = yield* DesktopState.DesktopState;
       const electronWindow = yield* ElectronWindow.ElectronWindow;
+      const alreadyQuitting = yield* Ref.get(state.quitting);
+      if (!alreadyQuitting) {
+        const confirmed = yield* confirmQuit();
+        if (quit.phase !== "confirming") {
+          return false;
+        }
+        if (!confirmed) {
+          quit.phase = "running";
+          yield* logLifecycleInfo("quit cancelled by user");
+          return false;
+        }
+      }
       yield* startWaitingForShutdown(quit);
       yield* Ref.set(state.quitting, true);
       yield* logLifecycleInfo("before-quit received");
@@ -177,16 +234,33 @@ function handleBeforeQuit(
           ),
         ),
       );
+      return true;
     }).pipe(Effect.withSpan("desktop.lifecycle.beforeQuit")),
-  ).finally(() => {
-    quit.phase = "allowed";
-    void runEffect(
-      Effect.gen(function* () {
-        const electronApp = yield* ElectronApp.ElectronApp;
-        yield* electronApp.quit;
-      }).pipe(Effect.withSpan("desktop.lifecycle.quitAfterShutdown")),
-    );
-  });
+  ).then(
+    (shouldQuit) => {
+      if (!shouldQuit) return;
+      quit.phase = "allowed";
+      void runEffect(
+        Effect.gen(function* () {
+          const electronApp = yield* ElectronApp.ElectronApp;
+          yield* electronApp.quit;
+        }).pipe(Effect.withSpan("desktop.lifecycle.quitAfterShutdown")),
+      );
+    },
+    () => {
+      if (quit.phase === "confirming") {
+        quit.phase = "running";
+        return;
+      }
+      quit.phase = "allowed";
+      void runEffect(
+        Effect.gen(function* () {
+          const electronApp = yield* ElectronApp.ElectronApp;
+          yield* electronApp.quit;
+        }).pipe(Effect.withSpan("desktop.lifecycle.quitAfterShutdown")),
+      );
+    },
+  );
 }
 
 function quitFromSignal(

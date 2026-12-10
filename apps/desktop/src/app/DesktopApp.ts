@@ -253,6 +253,7 @@ const startLocalBackend = Effect.gen(function* () {
       m(msg("This T3 home is unavailable")),
       DesktopHomeOwner.homeOwnedMessage(owner),
     );
+    yield* Ref.set(state.quitting, true);
     yield* (yield* ElectronApp.ElectronApp).quit;
     return false;
   }

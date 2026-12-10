@@ -256,6 +256,7 @@ export const listen: Effect.Effect<
         return;
       }
       case "quit":
+        yield* Ref.set(quitting, true);
         yield* electronApp.quit;
         return;
     }
