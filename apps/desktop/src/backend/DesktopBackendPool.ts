@@ -153,7 +153,8 @@ export const layer = Layer.effect(
     const electronDialog = yield* ElectronDialog.ElectronDialog;
     const electronApp = yield* ElectronApp.ElectronApp;
     const appSettings = yield* DesktopAppSettings.DesktopAppSettings;
-    const { primaryBackendStartup, databaseMigrationProgress } = yield* DesktopState.DesktopState;
+    const { primaryBackendStartup, databaseMigrationProgress, quitting } =
+      yield* DesktopState.DesktopState;
     const recovery = yield* makeRecovery;
     // Parent instance scopes to the pool so shutdown runs stop finalizers before the OS kills backends.
     const layerScope = yield* Scope.Scope;
@@ -297,6 +298,7 @@ export const layer = Layer.effect(
           Effect.flatMap((message) =>
             electronDialog.showErrorBox(m(msg("This T3 home is unavailable")), message),
           ),
+          Effect.andThen(Ref.set(quitting, true)),
           Effect.andThen(electronApp.quit),
         ),
     });

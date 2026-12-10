@@ -268,6 +268,7 @@ const startLocalBackend = Effect.gen(function* () {
         DesktopHomeOwner.homeOwnedMessage(owner, environment.baseDir),
       );
     }
+    yield* Ref.set(state.quitting, true);
     yield* (yield* ElectronApp.ElectronApp).quit;
     return false;
   }
