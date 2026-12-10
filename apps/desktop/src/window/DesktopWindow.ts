@@ -1248,7 +1248,18 @@ export const make = Effect.gen(function* () {
     let trayHostCheck: "none" | "pending" | "missing" = "none";
     window.on("close", (event) => {
       runFork(flushBoundsPersist);
-      if (sessionEnding || trayHostCheck === "missing" || !runSync(shouldHideOnClose)) return;
+      if (sessionEnding || trayHostCheck === "missing" || !runSync(shouldHideOnClose)) {
+        // On Windows/Linux, closing the main window quits the app; route through before-quit so the quit confirmation runs while the window is still open.
+        if (
+          !sessionEnding &&
+          environment.platform !== "darwin" &&
+          !runSync(Ref.get(desktopState.quitting))
+        ) {
+          event.preventDefault();
+          runFork(Effect.yieldNow.pipe(Effect.andThen(electronApp.quit)));
+        }
+        return;
+      }
       event.preventDefault();
       if (environment.platform !== "linux") {
         window.hide();

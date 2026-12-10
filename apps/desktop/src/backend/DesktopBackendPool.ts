@@ -157,7 +157,8 @@ export const layer = Layer.effect(
     const electronWindow = yield* ElectronWindow.ElectronWindow;
     const lifecycle = yield* DesktopLifecycle.DesktopLifecycle;
     const appSettings = yield* DesktopAppSettings.DesktopAppSettings;
-    const { primaryBackendStartup, databaseMigrationProgress } = yield* DesktopState.DesktopState;
+    const { primaryBackendStartup, databaseMigrationProgress, quitting } =
+      yield* DesktopState.DesktopState;
     const recovery = yield* makeRecovery;
     // Parent instance scopes to the pool so shutdown runs stop finalizers before the OS kills backends.
     const layerScope = yield* Scope.Scope;
@@ -264,6 +265,7 @@ export const layer = Layer.effect(
           mainWindow,
         );
         if (response !== DesktopHomeOwner.TURN_OFF_LOCAL_ENVIRONMENT_RESPONSE) {
+          yield* Ref.set(quitting, true);
           yield* electronApp.quit;
           return;
         }
@@ -303,6 +305,7 @@ export const layer = Layer.effect(
           message = DesktopHomeOwner.unknownHomeOwnerMessage(run.wslT3Home ?? null);
         }
         yield* electronDialog.showErrorBox(m(msg("This T3 home is unavailable")), message);
+        yield* Ref.set(quitting, true);
         yield* electronApp.quit;
       },
       Effect.provideContext(homeOwnerContext),
