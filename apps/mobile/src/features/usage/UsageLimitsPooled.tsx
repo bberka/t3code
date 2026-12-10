@@ -252,7 +252,7 @@ function PoolWindowRow({
   const timeLeft = single ? paceRemainingPercent(single.window, now) : null;
   const quotaLabel = showUsed
     ? gt`${{ used: usageLimitDisplayPercent(pool.remainingPercent, true) }}% used`
-    : gt`${{ remaining: pool.remainingPercent }}% left`;
+    : gt`${{ remaining: pool.totalRemainingPercent }}% left`;
   const summary = (
     <View className="gap-1.5">
       <View className="flex-row items-center gap-2">

@@ -497,6 +497,7 @@ function LimitRow({
   const m = useMessages();
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const { window, pool, left, displayed, pace, timeLeft, next, ahead, tone } = reading;
+  const totalLeft = pool ? pool.totalRemainingPercent : left;
   const accounts = pool?.members.length ?? 1;
   const from = member ? poolSources({ members: [member] }) : pool && poolSources(pool);
   const name = member?.account.displayName ?? member?.account.email;
@@ -533,9 +534,9 @@ function LimitRow({
       ? gt`${{ label: window.label }}: ${{ used: displayed }}% used across ${{ accounts }} accounts`
       : gt`${{ label: window.label }}: ${{ used: displayed }}% used`
     : accounts > 1
-      ? gt`${{ label: window.label }}: ${{ left }}% left across ${{ accounts }} accounts`
-      : gt`${{ label: window.label }}: ${{ left }}% left`;
-  const ariaValue = showUsed ? gt`${{ used: displayed }}% used` : gt`${{ left }}% left`;
+      ? gt`${{ label: window.label }}: ${{ left: totalLeft }}% left across ${{ accounts }} accounts`
+      : gt`${{ label: window.label }}: ${{ left: totalLeft }}% left`;
+  const ariaValue = showUsed ? gt`${{ used: displayed }}% used` : gt`${{ left: totalLeft }}% left`;
   const wide = member !== undefined || window.label.length > 9 || window.label.includes("·");
   return (
     <Tooltip>
@@ -595,7 +596,7 @@ function LimitRow({
           )}
         >
           {ahead ? <TrendingUpIcon className="size-3" aria-hidden /> : null}
-          {displayed}%
+          {showUsed ? displayed : totalLeft}%
         </span>
       </TooltipTrigger>
       <TooltipPopup anchor={anchor} side="left" sideOffset={16} describesTrigger={false}>
