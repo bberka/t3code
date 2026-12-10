@@ -52,6 +52,11 @@ Keep every change **as small as possible** so future rebases stay conflict-free.
    - `apps/server/src/terminal/Manager.ts`: read `settings.terminalShell` in `TerminalManager.make` (overriding `baseEnv.T3CODE_TERMINAL_SHELL` while still respecting per-session `runtimeEnv.T3CODE_TERMINAL_SHELL`), and match extensionless `pwsh`/`powershell` names on Windows.
    - `apps/web/src/components/settings/SettingsPanels.tsx` + `apps/web/src/components/settings/settingsSearch.ts`: add `"Terminal"` section and `"Terminal shell"` preset picker + custom path input in General Settings, reset-to-default, and settings search entry.
 
+9. **`feat(desktop): require confirmation dialog before quitting`**
+   - `apps/desktop/src/app/DesktopLifecycle.ts`: add `"confirming"` phase and native `showMessageBox` quit confirmation dialog in `before-quit` (default/cancel `Cancel`, confirm `Quit`), ignoring duplicate `before-quit` events while confirming and bypassing when `state.quitting` is already true (updater, relaunch, signals, fatal errors).
+   - `apps/desktop/src/window/DesktopWindow.ts`: on Windows/Linux, intercept main window `close` when not already quitting and defer `electronApp.quit` so the confirmation dialog runs while the window is still open.
+   - `apps/desktop/src/app/DesktopApp.ts`, `DesktopStartupRecovery.ts`, `DesktopBackendPool.ts`: mark `quitting = true` before programmatic error/recovery quits so they bypass the prompt.
+
 ---
 
 ## Agent Runbook: "Sync fork to latest nightly and update my local install"
