@@ -2687,4 +2687,3 @@ export function requiredScopesForProjectMutation(
     ]),
   ];
 }
-
