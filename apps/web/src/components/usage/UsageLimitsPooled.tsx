@@ -713,7 +713,8 @@ function PoolWindowCard({
           <span className="text-3xl font-semibold text-foreground tabular-nums">
             {showUsed
               ? usageLimitDisplayPercent(pool.remainingPercent, true)
-              : pool.totalRemainingPercent}%
+              : pool.totalRemainingPercent}
+            %
           </span>
           <span className="inline-flex items-center gap-2 text-sm text-muted-foreground">
             <span>
@@ -1027,8 +1028,6 @@ export function UsageLimitsPooled({
   readonly presentations: LimitPresentations;
   readonly now: number;
 }) {
-  const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
-  const gt = useGT();
   const m = useMessages();
   const [segmentPopover] = useState(() => PopoverCreateHandle<SegmentPayload>());
   const segmentPopoverActions = useRef<PopoverPrimitive.Root.Actions | null>(null);

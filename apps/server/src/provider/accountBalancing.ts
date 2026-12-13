@@ -10,7 +10,9 @@ function usedPercentFor(provider: ServerProvider, model: string, now: number): n
   const windows = provider.usageLimits?.windows ?? [];
   const applicable = windows.filter(
     (window: ServerProviderUsageWindow) =>
-      window.modelIds === undefined || window.modelIds.length === 0 || window.modelIds.includes(model),
+      window.modelIds === undefined ||
+      window.modelIds.length === 0 ||
+      window.modelIds.includes(model),
   );
   if (applicable.length === 0) return null;
   // A window past its reset has refilled even if the last probe predates it.
