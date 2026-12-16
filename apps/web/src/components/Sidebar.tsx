@@ -221,7 +221,7 @@ import {
   buildDraftActionMenuItems,
   buildCaptainMoveItems,
   buildGroupMenuItems,
-  buildSidebarThreadMenuItems,
+  buildThreadActionMenuItems,
   canMarkLatestRunUnread,
   joinMenuGroups,
   isThreadTriageAction,
@@ -1093,6 +1093,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     confirmAndUnpinThread,
     requestThreadGroupUnpinConfirmation,
     requestThreadsUnpinConfirmation,
+    setThreadAutoSettle,
     turnThreadIntoProject,
     reorderPinnedThread,
     reorderActiveThread,
@@ -3659,6 +3660,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           projectByKey.get(`${thread.environmentId}:${thread.projectId}`)?.workspaceRoot ??
           null;
         const configLoaded = serverConfigs.has(thread.environmentId);
+        const supportsAutoSettleOptOut =
+          serverConfigs.get(thread.environmentId)?.environment.capabilities
+            .threadAutoSettleOptOut === true;
         const isRegeneratingTitle = thread.titleRegeneration != null;
         const isSettled = settledThreadKeysRef.current.has(threadKey);
         const isSnoozed = snoozedThreadKeysRef.current.has(threadKey);
@@ -3680,11 +3684,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         const canToggleUnread =
           !hasUnseenCompletion({ ...thread, lastVisitedAt }) &&
           (thread.lastVisitedAt === undefined || canOperate);
+        const groups = joinableGroups([thread]);
         // The menu item the user reads decides the action, also when the pop-out closes meanwhile.
         const wasPoppedOut = isThreadPoppedOut(threadRef);
         const clicked = await settlePromise(() =>
           api.contextMenu.show(
-            buildSidebarThreadMenuItems(
+            buildThreadActionMenuItems(
               {
                 canOperate,
                 canTriage: threadTriagePermitted(threadRef.environmentId),
@@ -3701,6 +3706,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 branch: thread.branch ?? null,
                 isPinned,
                 isSettled,
+                autoSettleEnabled: thread.autoSettleDisabledAt == null,
                 isSnoozed,
                 canSnoozeNow: canSnooze(thread, { now: new Date().toISOString() }),
                 isRegeneratingTitle,
@@ -3725,12 +3731,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   : {}),
                 supports: {
                   settlement: configLoaded,
+                  autoSettleOptOut: supportsAutoSettleOptOut,
                   snooze: configLoaded,
                   pinning: configLoaded,
                   titleRegeneration: configLoaded,
                 },
                 snoozePresets,
-                confirmsDelete: confirmThreadDelete,
               },
               messages,
             ),
@@ -3783,6 +3789,31 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           case "end-captain":
             void setThreadCaptain(threadRef, clicked.value === "make-captain");
             return;
+          case "project-settings":
+            if (threadProjectGroup)
+              openProjectSettings(threadProjectGroup, {
+                environmentId: threadRef.environmentId,
+                projectId: thread.projectId,
+              });
+            return;
+          case "auto-settle:enabled":
+          case "auto-settle:disabled": {
+            const result = await setThreadAutoSettle(
+              threadRef,
+              clicked.value === "auto-settle:enabled",
+            );
+            if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+              const error = squashAtomCommandFailure(result);
+              toastManager.add(
+                stackedThreadToast({
+                  type: "error",
+                  title: gt`Failed to update auto-settle`,
+                  description: thrownErrorMessage(error, messages) ?? gt`An error occurred.`,
+                }),
+              );
+            }
+            return;
+          }
           case "open-github": {
             const githubUrl = resolveProjectGitHubUrl(threadProjectGroup);
             if (githubUrl) void api.shell.openExternal(githubUrl);
