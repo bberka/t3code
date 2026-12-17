@@ -4,6 +4,8 @@ import * as NodeModule from "node:module";
 import * as NodeSea from "node:sea";
 import * as NodeURL from "node:url";
 
+import { installWindowsHideDefault } from "@t3tools/shared/windowsHide";
+
 // Loads the CLI outside the launcher's module graph. Packaged builds embed it as a raw asset.
 async function loadCliMain(): Promise<typeof import("./binMain.ts")> {
   if (!NodeSea.isSea()) return import("./binMain.ts");
@@ -44,6 +46,8 @@ async function loadCliMain(): Promise<typeof import("./binMain.ts")> {
 function ignoreOutputError(): void {}
 
 if (import.meta.main) {
+  installWindowsHideDefault();
+
   // oxlint-disable-next-line t3code/no-global-process-runtime -- The bootstrap runs before the CLI runtime.
   if (process.platform === "linux") {
     // Write /proc/self/comm instead of setting process.title so /proc/self/cmdline and

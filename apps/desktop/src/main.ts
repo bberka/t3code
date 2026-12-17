@@ -1,3 +1,7 @@
+import { installWindowsHideDefault } from "@t3tools/shared/windowsHide";
+
+installWindowsHideDefault();
+
 import * as MacPermissions from "./permissions/MacPermissions.ts";
 import { handleStdioError } from "./app/stdioErrors.ts";
 
