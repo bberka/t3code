@@ -8,6 +8,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import { supportsEnvChdir } from "@t3tools/shared/envTrampoline";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { applyWindowsHideDefault } from "@t3tools/shared/windowsHide";
 import { windowsSystem32Path } from "@t3tools/shared/windowsSystem";
 
 // Windows runs CreateProcess synchronously on the calling thread, and antivirus or a busy disk can
@@ -356,13 +357,17 @@ class SpawnWorker {
     this.children.set(id, child);
     this.launching++;
     this.syncRef();
+    const spawnOptions =
+      this.pool.platform === "win32"
+        ? applyWindowsHideDefault(command, rest, { hasConsole: false })
+        : rest;
     this.post({
       type: "spawn",
       id,
       command,
       args: [...args],
       // A worker's process.env is a copy from when it started; children get the server's current one.
-      options: { ...rest, stdio, env: rest.env ?? { ...process.env } },
+      options: { ...spawnOptions, stdio, env: spawnOptions.env ?? { ...process.env } },
     });
     return child;
   }

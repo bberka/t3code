@@ -146,6 +146,10 @@
       "types": "./src/appImageRuntimeEnv.ts",
       "import": "./src/appImageRuntimeEnv.ts"
     },
+    "./windowsHide": {
+      "types": "./src/windowsHide.ts",
+      "import": "./src/windowsHide.ts"
+    },
     "./windowsSystem": {
       "types": "./src/windowsSystem.ts",
       "import": "./src/windowsSystem.ts"

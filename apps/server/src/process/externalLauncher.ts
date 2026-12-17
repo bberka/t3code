@@ -256,6 +256,7 @@ function resolveWindowsBrowserLaunch(
     options: {
       detached,
       shell: false,
+      windowsHide: true,
       stdin: "ignore",
       stdout: "ignore",
       stderr: "ignore",
@@ -1112,6 +1113,7 @@ const launchEditorProcess = Effect.fn("externalLauncher.launchEditorProcess")(fu
       options: {
         detached: launch.detached ?? true,
         shell: spawnCommand.shell,
+        ...(spawnCommand.shell ? { windowsHide: true } : {}),
         env: yield* readGraphicalSessionEnv(),
         stdin: "ignore",
         stdout: "ignore",
