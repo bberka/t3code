@@ -61,6 +61,11 @@ Keep every change **as small as possible** so future rebases stay conflict-free.
     - `packages/shared/src/usageLimits.ts` (+ `usageLimits.test.ts`): add `totalRemainingPercent` to `LimitPoolWindow` as the rounded sum of each member account's remaining percentage (e.g. `200%` for 2 full accounts, `500%` for 5), while keeping normalized `remainingPercent` (`0–100%`) for bar widths, tones, and pace markers.
     - `apps/web/src/components/usage/UsageLimitsPooled.tsx`, `apps/web/src/components/chat/ThreadDetailsUsage.tsx`, `apps/mobile/src/features/usage/UsageLimitsPooled.tsx`, `apps/mobile-nitro/src/features/usage/UsageLimits.tsx`: render `pool.totalRemainingPercent` in pooled usage headlines and tooltips.
 
+11. **`fix(windows): hide cmd windows by default when spawned without a console`**
+    - `packages/shared/src/windowsHide.ts` (+ `windowsHide.test.ts`, exported via `@t3tools/shared/windowsHide`): patches `node:child_process` (`spawn`, `spawnSync`, `exec`, `execSync`, `execFile`, `execFileSync`, `fork`, and `util.promisify.custom`) with `syncBuiltinESMExports()` on `win32` to default `windowsHide: true` when no console is attached or stdio is not inheriting an attached terminal, while keeping detached direct GUI apps visible and hiding detached `.cmd`/`.bat`/shell shims.
+    - `apps/desktop/src/main.ts` + `apps/server/src/bin.ts`: call `installWindowsHideDefault()` at process startup.
+    - `apps/server/src/process/SpawnWorker.ts`, `externalLauncher.ts`, `device/{AgentDeviceShim,DeviceService,deviceToolMaintenance,sshDeviceScript}.ts`: apply `windowsHide: true` for worker-thread spawns, PowerShell/shell-wrapped external launches, and standalone inline device scripts.
+
 ---
 
 ## Agent Runbook: "Sync fork to latest nightly and update my local install"
