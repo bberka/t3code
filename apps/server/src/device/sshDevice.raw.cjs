@@ -362,6 +362,7 @@ async function install(name, version, entry) {
           {
             cwd: state,
             detached: true,
+            windowsHide: true,
             stdio: ["ignore", log, log],
             env: {
               ...process.env,

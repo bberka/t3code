@@ -94,7 +94,7 @@ function pruneTools(root, specs, flat) {
               "-Command",
               "[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); Get-CimInstance Win32_Process | Select-Object -ExpandProperty CommandLine",
             ],
-            { encoding: "utf8", timeout: 10000 },
+            { encoding: "utf8", timeout: 10000, windowsHide: true },
           )
         : require("node:child_process").spawnSync("ps", ["-ax", "-o", "command="], {
             encoding: "utf8",

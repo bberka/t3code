@@ -130,7 +130,11 @@ const env = { ...process.env, ELECTRON_RUN_AS_NODE: "1" };
 delete env.AGENT_DEVICE_DAEMON_BASE_URL;
 delete env.AGENT_DEVICE_DAEMON_AUTH_TOKEN;
 delete env.AGENT_DEVICE_CONFIG;
-const child = NodeChildProcess.spawn(node, [entry, ...command], { stdio: "inherit", env });
+const child = NodeChildProcess.spawn(node, [entry, ...command], {
+  stdio: "inherit",
+  env,
+  windowsHide: true,
+});
 // Stopping the launcher must stop agent-device too, or the child outlives it and keeps the device.
 const forwardedSignals = ["SIGTERM", "SIGINT"];
 const forwardSignal = (signal) => {

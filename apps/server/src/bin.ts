@@ -4,6 +4,8 @@ import * as NodeModule from "node:module";
 import * as NodeSea from "node:sea";
 import * as NodeURL from "node:url";
 
+import { installWindowsHideDefault } from "@t3tools/shared/windowsHide";
+
 import { isEntrypoint } from "./entrypoint.ts";
 
 // Loads the CLI outside the launcher's module graph. Packaged builds embed it as a raw asset.
@@ -52,6 +54,8 @@ if (
     runtimeMain: import.meta.main,
   })
 ) {
+  installWindowsHideDefault();
+
   // oxlint-disable-next-line t3code/no-global-process-runtime -- The bootstrap runs before the CLI runtime.
   if (process.platform === "linux") {
     // Write /proc/self/comm instead of setting process.title so /proc/self/cmdline and
