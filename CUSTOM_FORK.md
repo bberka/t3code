@@ -66,6 +66,12 @@ Keep every change **as small as possible** so future rebases stay conflict-free.
     - `apps/desktop/src/main.ts` + `apps/server/src/bin.ts`: call `installWindowsHideDefault()` at process startup.
     - `apps/server/src/process/SpawnWorker.ts`, `externalLauncher.ts`, `device/{AgentDeviceShim,DeviceService,deviceToolMaintenance,sshDeviceScript}.ts`: apply `windowsHide: true` for worker-thread spawns, PowerShell/shell-wrapped external launches, and standalone inline device scripts.
 
+12. **`feat(server): t3_elevated_run with direct in-app thread approvals across all providers`**
+    - `packages/contracts/src/orchestrationV2.ts`: add internal `mcp_approval.record` command to `OrchestrationV2InternalCommand`.
+    - `apps/server/src/orchestration-v2/Orchestrator.ts`: handle `mcp_approval.record` by opening/cancelling a standard `approval_request` turn item + `runtimeRequest` (`nativeRequestRef: null`), and short-circuit `dispatchRuntimeRequestRespond` when `nativeRequestRef === null` so Desktop, Web, and Mobile approvals resolve directly without forwarding to the provider process.
+    - `apps/server/src/mcp/toolkits/elevated/{tools,handlers}.ts`: expose `t3_elevated_run` to run approved PowerShell scripts via `\T3Elevated\Run`; post approvals directly to the thread UI (works on ACP/agy, Claude, Codex, and all providers) and fall back to MCP elicitation for external clients.
+    - `scripts/windows/{register-elevated-task,request-elevation}.ps1`: one-time scheduled task registration (`\T3Elevated\Run`) and standalone Windows dialog helper for non-T3 shells.
+
 ---
 
 ## Agent Runbook: "Sync fork to latest nightly and update my local install"
