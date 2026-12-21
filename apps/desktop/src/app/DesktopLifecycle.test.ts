@@ -405,7 +405,7 @@ describe("DesktopLifecycle", () => {
         Effect.gen(function* () {
           const lifecycle = yield* DesktopLifecycle.DesktopLifecycle;
           const state = yield* DesktopState.DesktopState;
-          yield* lifecycle.register;
+          yield* lifecycle.register(Effect.succeed(false));
 
           let prevented = 0;
           const event = {
@@ -465,7 +465,7 @@ describe("DesktopLifecycle", () => {
       yield* Effect.scoped(
         Effect.gen(function* () {
           const lifecycle = yield* DesktopLifecycle.DesktopLifecycle;
-          yield* lifecycle.register;
+          yield* lifecycle.register(Effect.succeed(false));
 
           let prevented = 0;
           const event = {
