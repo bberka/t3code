@@ -596,7 +596,7 @@ const groupedDraftSurfaceClassName = "bg-warning/8 hover:bg-warning/12";
 export const draftPenClassName = "size-3 shrink-0 text-warning-foreground";
 
 /** A card's height in rem, from the lines it shows; summed in px at the 16px default. */
-export function sidebarCardHeightRem(input: {
+function sidebarCardHeightRem(input: {
   middleFolds: boolean;
   bottomFolds: boolean;
   titleLine: Exclude<SidebarRowLine, "hidden">;

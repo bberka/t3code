@@ -72,6 +72,9 @@ Keep every change **as small as possible** so future rebases stay conflict-free.
     - `apps/server/src/mcp/toolkits/elevated/{tools,handlers}.ts`: expose `t3_elevated_run` to run approved PowerShell scripts via `\T3Elevated\Run`; post approvals directly to the thread UI (works on ACP/agy, Claude, Codex, and all providers) and fall back to MCP elicitation for external clients.
     - `scripts/windows/{register-elevated-task,request-elevation}.ps1`: one-time scheduled task registration (`\T3Elevated\Run`) and standalone Windows dialog helper for non-T3 shells.
 
+13. **`fix(web): size unsent draft sidebar rows to their two lines instead of reserving an empty bottom row`**
+    - `apps/web/src/components/sidebar/SidebarDraftBlock.tsx` (+ `Sidebar.tsx`, `SidebarThreadRow.tsx`, `SidebarDraftBlock.browser.test.tsx`): remove `draftCardHeightRem` and fixed `h-(--sidebar-card-height)` on `SidebarDraftRow` so unsent draft cards fit their two lines (header + preview) without an empty bottom row.
+
 ---
 
 ## Agent Runbook: "Sync fork to latest nightly and update my local install"
