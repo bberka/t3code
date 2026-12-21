@@ -4,7 +4,7 @@ import {
   type GuestShareId,
   type ProjectId,
   type GuestMessageId,
-  type NodeId,
+  NodeId,
   type ProviderSessionId,
   type ProviderThreadId,
   CommandId,
@@ -904,6 +904,7 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "thread.created.record":
       return command.parentThreadId;
     case "secret_request.record":
+    case "mcp_approval.record":
     case "link_request.record":
     case "feedback_request.record":
     case "handoff_request.record":
@@ -13405,6 +13406,206 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     },
   );
 
+  /** Opens or cancels a standard approval card for a server-owned MCP tool call (e.g. t3_elevated_run). */
+  const dispatchMcpApprovalRecord = Effect.fn("orchestrationV2.dispatch.mcpApprovalRecord")(
+    function* (
+      command: Extract<OrchestrationV2InternalCommand, { readonly type: "mcp_approval.record" }>,
+      events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    ) {
+      const projection = yield* projectionStore
+        .getThreadRecords(
+          command.threadId,
+          [
+            "runs",
+            "attempts",
+            "providerThreads",
+            "providerTurns",
+            "runtimeRequests",
+            "nodes",
+            "turnItems",
+          ],
+          {
+            turnItemTypes: ["approval_request"],
+            messageRoles: [],
+          },
+        )
+        .pipe(
+          Effect.mapError(
+            (cause) => new OrchestratorProjectionError({ threadId: command.threadId, cause }),
+          ),
+        );
+      const run = projection.runs.find((candidate) => candidate.id === command.runId);
+      if (run === undefined) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: `Run ${command.runId} was not found.`,
+        });
+      }
+      const existingRequest = projection.runtimeRequests.find(
+        (candidate) => candidate.id === command.requestId,
+      );
+      const approvalNodeId = NodeId.make(`node:mcp-approval:${command.requestId}`);
+      const turnItemId = idAllocator.derive.approvalTurnItem({ requestId: command.requestId });
+      const now = yield* DateTime.now;
+      const emitEvent = emit(events, command);
+
+      if (command.approvalStatus === "cancelled") {
+        if (existingRequest === undefined || existingRequest.status !== "pending") return;
+        const existingNode = projection.nodes.find((candidate) => candidate.id === approvalNodeId);
+        const existingItem = projection.turnItems.find((candidate) => candidate.id === turnItemId);
+        yield* emitEvent({
+          type: "runtime-request.updated",
+          threadId: command.threadId,
+          runId: command.runId,
+          nodeId: approvalNodeId,
+          providerInstanceId: run.providerInstanceId,
+          occurredAt: now,
+          payload: {
+            ...existingRequest,
+            status: "cancelled",
+            resolvedAt: now,
+          },
+        });
+        if (existingNode !== undefined) {
+          yield* emitEvent({
+            type: "node.updated",
+            threadId: command.threadId,
+            runId: command.runId,
+            nodeId: existingNode.id,
+            providerInstanceId: run.providerInstanceId,
+            occurredAt: now,
+            payload: {
+              ...existingNode,
+              status: "cancelled",
+              completedAt: now,
+            },
+          });
+        }
+        if (existingItem !== undefined) {
+          yield* emitEvent({
+            type: "turn-item.updated",
+            threadId: command.threadId,
+            runId: command.runId,
+            nodeId: approvalNodeId,
+            providerInstanceId: run.providerInstanceId,
+            occurredAt: now,
+            payload: {
+              ...existingItem,
+              status: "cancelled",
+              completedAt: now,
+              updatedAt: now,
+            },
+          });
+        }
+        return;
+      }
+
+      if (existingRequest !== undefined) return;
+      if (run.rootNodeId !== command.nodeId) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: `Node ${command.nodeId} is not the root of run ${command.runId}.`,
+        });
+      }
+      const providerThread = projection.providerThreads.find(
+        (candidate) => candidate.id === run.providerThreadId,
+      );
+      const providerSessionId = providerThread?.providerSessionId ?? null;
+      if (providerSessionId === null) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: `Run ${command.runId} has no active provider session.`,
+        });
+      }
+      const providerTurnId = providerTurnForRun(projection, run)?.id ?? null;
+      const ordinal = yield* nextTurnItemOrdinal(projection);
+
+      yield* emitEvent({
+        type: "node.updated",
+        threadId: command.threadId,
+        runId: command.runId,
+        nodeId: approvalNodeId,
+        providerInstanceId: run.providerInstanceId,
+        occurredAt: now,
+        payload: {
+          id: approvalNodeId,
+          threadId: command.threadId,
+          runId: command.runId,
+          parentNodeId: command.nodeId,
+          rootNodeId: command.nodeId,
+          kind: "approval_request",
+          status: "waiting",
+          countsForRun: false,
+          providerThreadId: run.providerThreadId,
+          providerTurnId,
+          nativeItemRef: null,
+          runtimeRequestId: command.requestId,
+          checkpointScopeId: null,
+          startedAt: now,
+          completedAt: null,
+        },
+      });
+      yield* emitEvent({
+        type: "runtime-request.updated",
+        threadId: command.threadId,
+        runId: command.runId,
+        nodeId: approvalNodeId,
+        providerInstanceId: run.providerInstanceId,
+        occurredAt: now,
+        payload: {
+          id: command.requestId,
+          nodeId: approvalNodeId,
+          providerTurnId,
+          nativeRequestRef: null,
+          kind: "command",
+          status: "pending",
+          responseCapability: {
+            type: "live",
+            providerSessionId,
+          },
+          createdAt: now,
+          resolvedAt: null,
+        },
+      });
+      yield* emitEvent({
+        type: "turn-item.updated",
+        threadId: command.threadId,
+        runId: command.runId,
+        nodeId: approvalNodeId,
+        providerInstanceId: run.providerInstanceId,
+        occurredAt: now,
+        payload: {
+          id: turnItemId,
+          threadId: command.threadId,
+          runId: command.runId,
+          nodeId: approvalNodeId,
+          providerThreadId: run.providerThreadId,
+          providerTurnId,
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal,
+          status: "waiting",
+          title: null,
+          startedAt: now,
+          completedAt: null,
+          updatedAt: now,
+          type: "approval_request",
+          requestId: command.requestId,
+          requestKind: "command",
+          prompt: command.prompt,
+          appName: command.appName ?? "T3 Code",
+          options: [
+            { decision: "decline", label: "Decline" },
+            { decision: "accept", label: "Approve" },
+          ],
+        },
+      });
+    },
+  );
+
   /** Records or updates the card for a feedback report the user asked the agent to send. */
   const dispatchFeedbackRequestRecord = Effect.fn("orchestrationV2.dispatch.feedbackRequestRecord")(
     function* (
@@ -14277,6 +14478,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         );
       }
       if (providerSessionId === null) return;
+      // Server-owned MCP approvals (nativeRequestRef === null) are resolved directly by the
+      // waiting MCP tool handler, so there is no provider-side runtime request to answer.
+      if (runtimeRequest.nativeRequestRef === null) return;
       if (runtimeRequest.kind === "user_input" && resolvedNodeStatus === "completed") {
         const thread = yield* projectionStore
           .getThread(command.threadId)
@@ -19805,6 +20009,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         break;
       case "secret_request.record":
         yield* dispatchSecretRequestRecord(command, events);
+        break;
+      case "mcp_approval.record":
+        yield* dispatchMcpApprovalRecord(command, events);
         break;
       case "feedback_request.record":
         yield* dispatchFeedbackRequestRecord(command, events);
