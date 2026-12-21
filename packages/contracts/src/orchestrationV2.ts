@@ -4768,6 +4768,18 @@ const OrchestrationV2InternalCommand = Schema.Union([
     runId: RunId,
     status: Schema.NullOr(TrimmedNonEmptyString),
   }),
+  /** Internal so server-owned MCP tools can open and close standard approval cards on any provider. */
+  Schema.Struct({
+    type: Schema.Literal("mcp_approval.record"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    runId: RunId,
+    nodeId: NodeId,
+    requestId: RuntimeRequestId,
+    prompt: Schema.String,
+    appName: Schema.optional(Schema.String),
+    approvalStatus: Schema.Literals(["pending", "cancelled"]),
+  }),
   /** Internal so no client can mark a report sent without it being stored and sent. */
   Schema.Struct({
     type: Schema.Literal("feedback_request.record"),
