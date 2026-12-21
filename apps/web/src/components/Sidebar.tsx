@@ -4528,7 +4528,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         projectIconFallbacksByKey={projectIconFallbacksByKey}
                         projectDisplayNameByKey={projectDisplayNameByKey}
                         routeDraftId={routeDraftIdForRows}
-                        layout={rowLayout}
                         onNavigateToDraft={navigateToDraft}
                         onDraftContextMenu={handleDraftContextMenu}
                         onFileDropDraft={handleFileDrop}

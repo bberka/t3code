@@ -7,7 +7,6 @@ import { SquarePenIcon, XIcon } from "lucide-react";
 import {
   memo,
   useState,
-  type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
 } from "react";
@@ -33,37 +32,8 @@ import {
   draftSurfaceClassName,
   JUMP_HINT_SLOT_CLASS_NAME,
   JumpHintBadge,
-  sidebarCardHeightRem,
 } from "./SidebarThreadRow";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { resolveSidebarRowLines, type SidebarRowLayout } from "./sidebarRowLayout";
-
-/**
- * As tall as a thread card with something for every item on the layout, but never shorter than the
- * draft's own two lines (header and preview).
- */
-function draftCardHeightRem(layout: SidebarRowLayout): number {
-  const titleLine =
-    (["top", "middle", "bottom"] as const).find((line) =>
-      layout[line].some((token) => token.id === "title"),
-    ) ?? "middle";
-  const lines = resolveSidebarRowLines({
-    lines: layout,
-    titleLine,
-    keepLines: layout.keepLines,
-    hasContent: () => true,
-  });
-  const titleWraps = (["top", "middle", "bottom"] as const).some((line) =>
-    layout[line].some((token) => token.id === "title" && token.form === "wrap"),
-  );
-  const threadCardHeight = sidebarCardHeightRem({
-    middleFolds: lines.middle === null,
-    bottomFolds: lines.bottom === null,
-    titleLine,
-    reservesWrappedTitle: titleWraps && (titleLine === "top" || layout.keepLines.length > 0),
-  });
-  return Math.max(threadCardHeight, 60 / 16);
-}
 
 const EMPTY_COMPOSER_PARTS = {
   prompt: "",
@@ -130,7 +100,6 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
   projectDisplayName: string | null;
   isActive: boolean;
   jumpLabel: string | null;
-  cardHeight: string;
   onNavigate: (draftId: DraftId) => void;
   onDiscard: (draftId: DraftId) => void;
   onContextMenu: (
@@ -231,10 +200,7 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
         onContextMenu={handleContextMenu}
         onKeyDown={handleKeyDown}
       >
-        <div
-          className="relative z-10 h-(--sidebar-card-height) px-(--sidebar-row-content-inset) py-(--sidebar-content-inset)"
-          style={{ "--sidebar-card-height": props.cardHeight } as CSSProperties}
-        >
+        <div className="relative z-10 px-(--sidebar-row-content-inset) py-(--sidebar-content-inset)">
           <div className="flex h-5 min-w-0 items-center gap-1.5">
             <SquarePenIcon aria-hidden className={draftPenClassName} />
             {props.project ? (
@@ -355,7 +321,6 @@ export const SidebarDraftBlock = memo(function SidebarDraftBlock(props: {
   projectIconFallbacksByKey?: ReadonlyMap<string, ReadonlyArray<EnvironmentProject>>;
   projectDisplayNameByKey: ReadonlyMap<string, string>;
   routeDraftId: string | null;
-  layout: SidebarRowLayout;
   onNavigateToDraft: (draftId: DraftId) => void;
   onDraftContextMenu: (
     draftId: DraftId,
@@ -390,7 +355,6 @@ export const SidebarDraftBlock = memo(function SidebarDraftBlock(props: {
   if (drafts.length === 0) {
     return null;
   }
-  const cardHeight = `${draftCardHeightRem(props.layout)}rem`;
   return (
     <>
       {drafts.map(({ composer, draftId, session }) => {
@@ -411,7 +375,6 @@ export const SidebarDraftBlock = memo(function SidebarDraftBlock(props: {
             projectDisplayName={props.projectDisplayNameByKey.get(projectKey) ?? null}
             isActive={draftId === props.routeDraftId}
             jumpLabel={props.jumpLabelByDraftId?.get(draftId) ?? null}
-            cardHeight={cardHeight}
             onNavigate={props.onNavigateToDraft}
             onDiscard={discardComposerDraft}
             onContextMenu={props.onDraftContextMenu}
