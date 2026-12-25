@@ -1,9 +1,7 @@
-import type {
-  ModelSelection,
-  ProviderInstanceId,
-  ServerProvider,
-  ServerProviderUsageWindow,
-} from "@t3tools/contracts";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerProviderUsageWindow } from "@t3tools/contracts/providerUsageLimits";
+import type { ServerProvider } from "@t3tools/contracts/server";
 
 /** How full the instance's account is for `model`: its most-used applicable limit window, or null when unread. */
 function usedPercentFor(provider: ServerProvider, model: string, now: number): number | null {

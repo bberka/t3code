@@ -1,4 +1,5 @@
-import { CommandId, OrchestratorMcpFailure, RuntimeRequestId } from "@t3tools/contracts";
+import { CommandId, RuntimeRequestId } from "@t3tools/contracts/baseSchemas";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { windowsSystem32Path } from "@t3tools/shared/windowsSystem";
 import * as Clock from "effect/Clock";

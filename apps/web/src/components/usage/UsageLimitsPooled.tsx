@@ -1,4 +1,5 @@
-import { ProviderDriverKind, type HttpQuotaAccount } from "@t3tools/contracts";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import type { HttpQuotaAccount } from "@t3tools/contracts/providerUsageLimits";
 import {
   CHATGPT_USAGE_URL,
   collectHttpQuotaSources,
