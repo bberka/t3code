@@ -1252,6 +1252,7 @@ export const make = Effect.gen(function* () {
         // On Windows/Linux, closing the main window quits the app; route through before-quit so the quit confirmation runs while the window is still open.
         if (
           !sessionEnding &&
+          trayHostCheck !== "missing" &&
           environment.platform !== "darwin" &&
           !runSync(Ref.get(desktopState.quitting))
         ) {
