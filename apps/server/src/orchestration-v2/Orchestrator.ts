@@ -16619,9 +16619,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         );
       }
       if (providerSessionId === null) return;
-      // Server-owned MCP approvals (nativeRequestRef === null) are resolved directly by the
+      // Server-owned MCP approvals (node:mcp-approval:*) are resolved directly by the
       // waiting MCP tool handler, so there is no provider-side runtime request to answer.
-      if (runtimeRequest.nativeRequestRef === null) return;
+      if (
+        runtimeRequest.nativeRequestRef === null &&
+        runtimeRequest.nodeId.startsWith("node:mcp-approval:")
+      ) {
+        return;
+      }
       if (runtimeRequest.kind === "user_input" && resolvedNodeStatus === "completed") {
         const thread = yield* projectionStore
           .getThread(command.threadId)
