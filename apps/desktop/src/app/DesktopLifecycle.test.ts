@@ -165,6 +165,7 @@ const runDesktopMain = Effect.fn("runDesktopMain")(function* (
         (code) => record(`exit ${code}`),
       ),
     ),
+    Layer.provideMerge(layerElectronDialog()),
     Layer.provideMerge(layerElectronTheme),
     Layer.provideMerge(layerElectronWindow(record("destroy"))),
     Layer.provideMerge(layerDesktopWindow()),

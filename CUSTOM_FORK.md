@@ -75,6 +75,9 @@ Keep every change **as small as possible** so future rebases stay conflict-free.
 13. **`fix(web): size unsent draft sidebar rows to their two lines instead of reserving an empty bottom row`**
     - `apps/web/src/components/sidebar/SidebarDraftBlock.tsx` (+ `Sidebar.tsx`, `SidebarThreadRow.tsx`, `SidebarDraftBlock.browser.test.tsx`): remove `draftCardHeightRem` and fixed `h-(--sidebar-card-height)` on `SidebarDraftRow` so unsent draft cards fit their two lines (header + preview) without an empty bottom row.
 
+14. **`feat(web): separate subagent list with search and scroll pagination`**
+    - `apps/web/src/components/chat/ThreadRelationshipsControl.tsx` (+ `ThreadSubagentsPanel.tsx`, `threadSubagentsPanel.logic.ts`, `ThreadRelationshipsControl.browser.test.tsx`): split **Subagents** into its own `ThreadDetailsSection` separate from **Lineage**, add a shared `matchesSubagentSearch` filter + search box in both the Thread Details section and right-side Subagents panel, and replace the 6-initial / `+ Show N more` button with loading 50 rows initially and auto-loading the next 50 on scroll near the bottom.
+
 ---
 
 ## Agent Runbook: "Sync fork to latest nightly and update my local install"
