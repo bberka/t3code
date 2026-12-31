@@ -20,6 +20,14 @@ import * as DateTime from "effect/DateTime";
 
 export type PanelSubagentStopTarget = OverviewSubagentStopTarget;
 
+export function matchesSubagentSearch(
+  normalizedQuery: string,
+  fields: ReadonlyArray<string | null | undefined>,
+): boolean {
+  if (normalizedQuery.length === 0) return true;
+  return fields.some((field) => field != null && field.toLowerCase().includes(normalizedQuery));
+}
+
 export function toSubagentElapsedInput(input: {
   readonly status: OrchestrationV2TurnItemStatus;
   readonly startedAt: DateTime.Utc | null;

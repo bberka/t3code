@@ -44,7 +44,9 @@ import {
   ChevronDownIcon,
   GitBranchIcon,
   GitForkIcon,
+  SearchIcon,
   SquareIcon,
+  XIcon,
 } from "lucide-react";
 import { createContext, Fragment, use, useState, type ReactNode } from "react";
 
@@ -79,6 +81,7 @@ import { buildThreadRouteParams } from "~/threadRoutes";
 import { ThreadHoverCardPopup } from "../ThreadHoverCard";
 import { useOpenThreadFamily } from "../ThreadRouteView";
 import { Button } from "../ui/button";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
 import { MiddleTruncate } from "../ui/middle-truncate";
 import { ScrollArea } from "../ui/scroll-area";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -91,6 +94,7 @@ import { phaseElapsed } from "./ThreadLineageWorkflowRow";
 import { ThreadRelationshipIcon, threadRelationshipStatusLabel } from "./ThreadRelationshipIcon";
 import { EnvironmentSubagentAvatar } from "./V2LifecycleRow";
 import {
+  matchesSubagentSearch,
   resolvePanelSubagentStopTarget,
   toSubagentElapsedInput,
   type PanelSubagentStopTarget,
@@ -890,6 +894,7 @@ export function ThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
     () => new Map(),
   );
   const [scrollElement, setScrollElement] = useState<HTMLElement | null>(null);
+  const [searchQuery, setSearchQuery] = useState("");
 
   const currentThread = projection?.thread ?? currentShell?.source ?? null;
   const overview = deriveThreadSubagentsOverview({
@@ -922,6 +927,50 @@ export function ThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
   for (const provider of providers ?? []) {
     providersByInstanceId.set(provider.instanceId, provider);
   }
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const filteredRows =
+    normalizedQuery.length === 0
+      ? overview.rows
+      : overview.rows.filter((row) => {
+          const { subagent, childShell, childThreadId, workflowGroup, status } = row;
+          const workflowFields =
+            workflowGroup === null
+              ? []
+              : [
+                  workflowGroup.workflow.workflowName,
+                  ...workflowGroup.phases.flatMap((phase) => [
+                    phase.title,
+                    ...phase.members.flatMap((member) => [
+                      member.title,
+                      member.model,
+                      member.progress,
+                      member.result,
+                      member.error,
+                    ]),
+                  ]),
+                  ...workflowGroup.unphasedMembers.flatMap((member) => [
+                    member.title,
+                    member.model,
+                    member.progress,
+                    member.result,
+                    member.error,
+                  ]),
+                ];
+          return matchesSubagentSearch(normalizedQuery, [
+            childShell?.title,
+            subagent?.title,
+            subagent?.prompt,
+            subagent?.model,
+            childShell?.branch,
+            subagent?.progress,
+            subagent?.result,
+            subagent?.remoteChild?.label,
+            status,
+            threadRelationshipStatusLabel(status, m),
+            childThreadId,
+            ...workflowFields,
+          ]);
+        });
   const openInMain = (targetThreadId: ThreadId) => {
     if (targetThreadId === threadId) return;
     void navigate({
@@ -1033,6 +1082,43 @@ export function ThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
         }}
       >
         <div data-testid="thread-subagents-panel" className="flex h-full min-h-0 flex-col">
+          <div className="shrink-0 border-b border-border/60 p-1.5">
+            <InputGroup variant="ghost" className="h-7">
+              <InputGroupAddon align="inline-start">
+                <SearchIcon aria-hidden className="size-3.5 text-muted-foreground" />
+              </InputGroupAddon>
+              <InputGroupInput
+                type="text"
+                role="searchbox"
+                size="compact"
+                aria-label={gt`Search subagents`}
+                placeholder={gt`Search subagents`}
+                value={searchQuery}
+                spellCheck={false}
+                onChange={(event) => setSearchQuery(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape" && searchQuery.length > 0) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    setSearchQuery("");
+                  }
+                }}
+              />
+              {searchQuery.length > 0 ? (
+                <InputGroupAddon align="inline-end">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-micro"
+                    aria-label={gt`Clear search`}
+                    onClick={() => setSearchQuery("")}
+                  >
+                    <XIcon aria-hidden className="size-3.5" />
+                  </Button>
+                </InputGroupAddon>
+              ) : null}
+            </InputGroup>
+          </div>
           <ScrollArea scrollFade className="min-h-0 flex-1">
             <div
               ref={(node) =>
@@ -1042,18 +1128,34 @@ export function ThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
               }
               className="flex flex-col p-1.5"
             >
-              {/* A long-running thread keeps every agent it ever started; only the rows in view
-                are mounted. */}
-              <LegendList<ThreadSubagentOverviewRow>
-                role="list"
-                aria-label={gt`Subagents`}
-                scrollElement={scrollElement}
-                data={overview.rows}
-                keyExtractor={(row) => row.key}
-                renderItem={({ item: row }) => <SubagentRowItem row={row} />}
-                estimatedItemSize={48}
-                drawDistance={480}
-              />
+              {filteredRows.length === 0 ? (
+                <div className="flex flex-col items-center justify-center gap-2 px-4 py-8 text-center">
+                  <p className="text-xs text-muted-foreground">
+                    <T>No matching subagents</T>
+                  </p>
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="outline"
+                    onClick={() => setSearchQuery("")}
+                  >
+                    <T>Clear search</T>
+                  </Button>
+                </div>
+              ) : (
+                /* A long-running thread keeps every agent it ever started; only the rows in view
+                  are mounted. */
+                <LegendList<ThreadSubagentOverviewRow>
+                  role="list"
+                  aria-label={gt`Subagents`}
+                  scrollElement={scrollElement}
+                  data={filteredRows}
+                  keyExtractor={(row) => row.key}
+                  renderItem={({ item: row }) => <SubagentRowItem row={row} />}
+                  estimatedItemSize={48}
+                  drawDistance={480}
+                />
+              )}
               {familyReadState === "failed" ? (
                 <div className="mt-2 flex items-center justify-between gap-2 border-t border-border/60 px-2 pt-2 text-xs text-muted-foreground">
                   <span className="min-w-0 truncate">
@@ -1073,6 +1175,12 @@ export function ThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
 
           <footer className="flex items-center justify-between border-t border-border/60 px-2.5 py-1.5 text-2xs text-muted-foreground">
             <span className="min-w-0 truncate tabular-nums">
+              {normalizedQuery.length > 0 ? (
+                <>
+                  {filteredRows.length} / {overview.totalCount}
+                  {" · "}
+                </>
+              ) : null}
               {summarizeSubagentStatuses(overview.statuses, m)}
               {" · "}
               {gt`${plural(
