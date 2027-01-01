@@ -1436,6 +1436,18 @@ export const resumeThreadQueue = Effect.fn("EnvironmentCommands.resumeThreadQueu
   );
 });
 
+export const sendAllQueuedRuns = Effect.fn("EnvironmentCommands.sendAllQueuedRuns")(function* (
+  input: ThreadCommandInput,
+) {
+  return yield* resendAfterSocketLoss(
+    dispatch({
+      type: "queue.send-all",
+      commandId: yield* allocateCommandId(input),
+      threadId: input.threadId,
+    }),
+  );
+});
+
 export const promoteQueuedRun = Effect.fn("EnvironmentCommands.promoteQueuedRun")(function* (
   input: PromoteQueuedRunInput,
 ) {

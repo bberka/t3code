@@ -50,6 +50,7 @@ import {
   removeQueuedRun,
   reorderQueuedRun,
   resumeQueue,
+  sendAllQueuedRuns,
   sendQueuedRunNow,
   useQueuedRunEdit,
   useQueuedRunEditSaving,
@@ -129,6 +130,7 @@ function ThreadQueue(props: { readonly target: QueueTarget }) {
   const savingEdit = useQueuedRunEditSaving(target);
   const [busyRunId, setBusyRunId] = useState<RunId | null>(null);
   const [resuming, setResuming] = useState(false);
+  const [sendingAll, setSendingAll] = useState(false);
   const [failure, setFailure] = useState<{ reason: string; move?: boolean } | null>(null);
   const queuedRuns = workflow?.queuedRuns ?? [];
   const mentionedModels = useMentionedModels(
@@ -148,6 +150,16 @@ function ThreadQueue(props: { readonly target: QueueTarget }) {
     m,
   );
   const offersSend = workflow?.canPromoteToSteer === true || workflow?.canSendNow === true;
+  const firstQueued = queuedRuns[0];
+  const canSendAll =
+    canOperate &&
+    queuedRuns.length > 1 &&
+    firstQueued !== undefined &&
+    !workspaceMissing &&
+    (workflow?.canSendNow === true ||
+      (workflow?.canPromoteToSteer === true &&
+        !firstQueued.stopBlocksPromotion &&
+        (!firstQueued.startsOwnTurn || workflow.promoteSkipsCompaction === true)));
 
   const hadQueuedRuns = useRef(queuedRuns.length > 0);
   // Closes the native sheet once the server-side queue empties after it had runs.
@@ -157,7 +169,7 @@ function ThreadQueue(props: { readonly target: QueueTarget }) {
   }, [queuedRuns.length]);
 
   const act = async (runId: RunId, action: QueueAction) => {
-    if (resuming || busyRunId !== null) return;
+    if (resuming || sendingAll || busyRunId !== null) return;
     const index = queuedRuns.findIndex(({ run }) => run.id === runId);
     const entry = queuedRuns[index];
     if (entry === undefined) return;
@@ -257,6 +269,26 @@ function ThreadQueue(props: { readonly target: QueueTarget }) {
           />
         </View>
       ) : null}
+      {canSendAll && !workflow?.isHeld ? (
+        <View key="send-all" layout={{ paddingTop: 12, paddingBottom: 12 }}>
+          <Button
+            label={m(msg("Send all"))}
+            disabled={resuming || sendingAll || busyRunId !== null}
+            onPress={() => {
+              if (resuming || sendingAll || busyRunId !== null) return;
+              setSendingAll(true);
+              setFailure(null);
+              void sendAllQueuedRuns(target).then((result) => {
+                setSendingAll(false);
+                if (result._tag === "Failure") {
+                  const reason = atomCommandFailureMessage(result, mNow);
+                  setFailure({ reason });
+                }
+              });
+            }}
+          />
+        </View>
+      ) : null}
       {failure === null ? null : (
         <Text key="failure" fontSize={14} color={theme.danger} layout={{ paddingTop: 12 }}>
           {failure.move
@@ -287,7 +319,7 @@ function ThreadQueue(props: { readonly target: QueueTarget }) {
       ) : null}
       {queuedRuns.map(({ run, text, attachments, context, message, startsOwnTurn }, index) => {
         const isEditing = editing?.runId === run.id;
-        const busy = resuming || busyRunId !== null;
+        const busy = resuming || sendingAll || busyRunId !== null;
         const canSteer =
           !workspaceMissing &&
           (workflow?.canPromoteToSteer ?? false) &&

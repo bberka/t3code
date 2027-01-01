@@ -247,6 +247,13 @@ export function sendQueuedRunNow(ref: ThreadRef, runId: RunId) {
   return Promise.resolve(null);
 }
 
+export function sendAllQueuedRuns(ref: ThreadRef) {
+  return runAtomCommand(appAtomRegistry, threadEnvironment.sendAllQueuedRuns, {
+    environmentId: ref.environmentId,
+    input: { threadId: ref.threadId },
+  });
+}
+
 export function removeQueuedRun(ref: ThreadRef, runId: RunId) {
   return runAtomCommand(appAtomRegistry, threadEnvironment.cancelQueuedRun, {
     environmentId: ref.environmentId,

@@ -181,7 +181,12 @@ export function ThreadQueueSheet({ route }: StaticScreenProps<QueueTarget>) {
     label: "resume queue",
     reportFailure: false,
   });
+  const sendAll = useAtomCommand(threadEnvironment.sendAllQueuedRuns, {
+    label: "send all queued messages",
+    reportFailure: false,
+  });
   const [resuming, setResuming] = useState(false);
+  const [sendingAll, setSendingAll] = useState(false);
   const [busyRunId, setBusyRunId] = useState<RunId | null>(null);
   const [previewFile, setPreviewFile] = useState<FilePreviewSource | null>(null);
   const busyRef = useRef(false);
@@ -190,6 +195,16 @@ export function ThreadQueueSheet({ route }: StaticScreenProps<QueueTarget>) {
     queuedRuns.map(({ text }) => text).join("\n"),
   );
   const canOperate = useEnvironmentScope(target.environmentId, AuthOrchestrationOperateScope);
+  const firstQueued = queuedRuns[0];
+  const canSendAll =
+    canOperate &&
+    queuedRuns.length > 1 &&
+    firstQueued !== undefined &&
+    !workspaceMissing &&
+    (workflow?.canSendNow === true ||
+      (workflow?.canPromoteToSteer === true &&
+        !firstQueued.stopBlocksPromotion &&
+        (!firstQueued.startsOwnTurn || workflow.promoteSkipsCompaction === true)));
   const movesFor = (index: number) => (canOperate ? queuedRunMoves(queuedRuns, index, m) : []);
 
   const hadQueuedRuns = useRef(queuedRuns.length > 0);
@@ -347,6 +362,33 @@ export function ThreadQueueSheet({ route }: StaticScreenProps<QueueTarget>) {
                   appAtomRegistry.get(environmentServerConfigsAtom).get(target.environmentId)
                     ?.environment.label ?? "T3 Code",
               });
+            }}
+          />
+        </View>
+      ) : null}
+      {canSendAll && !workflow?.isHeld ? (
+        <View className="px-5 py-3">
+          <Button
+            label={gt`Send all`}
+            disabled={resuming || sendingAll || busyRunId !== null}
+            onPress={async () => {
+              if (busyRef.current) return;
+              busyRef.current = true;
+              setSendingAll(true);
+              void Haptics.selectionAsync();
+              const result = await sendAll({
+                ...target,
+                input: { threadId: target.threadId },
+              });
+              busyRef.current = false;
+              setSendingAll(false);
+              if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+                const error = squashAtomCommandFailure(result);
+                Dialog.alert(
+                  m(msg("Could not send queued messages")),
+                  errorDisplayMessage(error, m) ?? m(msg("Try again.")),
+                );
+              }
             }}
           />
         </View>

@@ -127,6 +127,7 @@ export function QueuedRunsControl({
     scopeThreadRef(props.environmentId, props.threadId),
   )?.projection;
   const sendQueuedRun = useSendQueuedRun();
+  const sendAll = useAtomCommand(threadEnvironment.sendAllQueuedRuns, { reportFailure: false });
   const cancel = useAtomCommand(threadEnvironment.cancelQueuedRun);
   const reorder = useAtomCommand(threadEnvironment.reorderQueuedRun);
   const [showAll, setShowAll] = useState(false);
@@ -259,6 +260,31 @@ export function QueuedRunsControl({
 
   const collapsible = items.length > QUEUE_VISIBLE_ROWS;
   const visibleItems = collapsible && !showAll ? items.slice(0, QUEUE_VISIBLE_ROWS - 1) : items;
+  const firstQueued = queued[0];
+  const canSendAll =
+    props.canOperateThread &&
+    queued.length > 1 &&
+    firstQueued !== undefined &&
+    canSendRun(firstQueued.startsOwnTurn, firstQueued.stopBlocksPromotion);
+
+  const sendAllMessages = async () => {
+    if (!canSendAll || firstQueued === undefined || busyRunId !== null) return;
+    setBusyRunId(firstQueued.run.id);
+    const result = await sendAll({
+      environmentId: props.environmentId,
+      input: { threadId: props.threadId },
+    });
+    setBusyRunId(null);
+    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+      toastManager.add({
+        type: "error",
+        title: messages(msg("Could not send queued messages")),
+        description:
+          errorDisplayMessage(squashAtomCommandFailure(result), messages) ??
+          messages(msg("An error occurred.")),
+      });
+    }
+  };
 
   const move = async (runId: RunId, beforeRunId: RunId | null, expand: boolean) => {
     if (expand) setShowAll(true);
@@ -503,33 +529,47 @@ export function QueuedRunsControl({
           );
         })}
       </ol>
-      {collapsible ? (
-        <div className="self-end pe-1 text-xs pointer-coarse:[&_[data-slot=inline-button]]:relative pointer-coarse:[&_[data-slot=inline-button]]:after:absolute pointer-coarse:[&_[data-slot=inline-button]]:after:-inset-x-1.5 pointer-coarse:[&_[data-slot=inline-button]]:after:-inset-y-3.5">
-          <InlineButton
-            tone="muted"
-            aria-expanded={showAll}
-            aria-controls={queueListId}
-            // Keep the composer focused; keyboard activation still works.
-            onPointerDown={(event) => event.preventDefault()}
-            onClick={() => setShowAll((value) => !value)}
-          >
-            {showAll
-              ? gt`Show fewer`
-              : gt`${plural(
-                  { count: items.length },
-                  {
-                    one: part`Show all ${{ count: items.length }} queued`,
-                    other: part`Show all ${{ count: items.length }} queued`,
-                  },
-                )}`}
-            <ChevronDownIcon
-              aria-hidden
-              className={cn(
-                "size-3.5 transition-transform duration-150 motion-reduce:transition-none",
-                showAll && "rotate-180",
-              )}
-            />
-          </InlineButton>
+      {collapsible || canSendAll ? (
+        <div className="flex items-center justify-end gap-3 self-end pe-1 text-xs pointer-coarse:[&_[data-slot=inline-button]]:relative pointer-coarse:[&_[data-slot=inline-button]]:after:absolute pointer-coarse:[&_[data-slot=inline-button]]:after:-inset-x-1.5 pointer-coarse:[&_[data-slot=inline-button]]:after:-inset-y-3.5">
+          {collapsible ? (
+            <InlineButton
+              tone="muted"
+              aria-expanded={showAll}
+              aria-controls={queueListId}
+              // Keep the composer focused; keyboard activation still works.
+              onPointerDown={(event) => event.preventDefault()}
+              onClick={() => setShowAll((value) => !value)}
+            >
+              {showAll
+                ? gt`Show fewer`
+                : gt`${plural(
+                    { count: items.length },
+                    {
+                      one: part`Show all ${{ count: items.length }} queued`,
+                      other: part`Show all ${{ count: items.length }} queued`,
+                    },
+                  )}`}
+              <ChevronDownIcon
+                aria-hidden
+                className={cn(
+                  "size-3.5 transition-transform duration-150 motion-reduce:transition-none",
+                  showAll && "rotate-180",
+                )}
+              />
+            </InlineButton>
+          ) : null}
+          {canSendAll ? (
+            <Button
+              size="xs"
+              variant="ghost-muted"
+              disabled={busyRunId !== null}
+              onPointerDown={(event) => event.preventDefault()}
+              onClick={() => void sendAllMessages()}
+            >
+              <ArrowUpIcon />
+              <T>Send all</T>
+            </Button>
+          ) : null}
         </div>
       ) : null}
     </section>

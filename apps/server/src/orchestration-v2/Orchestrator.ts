@@ -20,6 +20,10 @@ import {
   type ChatAttachment,
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
 } from "@t3tools/contracts/chatAttachment";
+import {
+  COMPOSER_CONTEXT_MAX_RECORDS,
+  type OrchestrationMessageContext,
+} from "@t3tools/contracts/composerContext";
 import type { GuestShareListResult } from "@t3tools/contracts/guestShare";
 import { threadIssueKeysEqual } from "@t3tools/contracts/issue";
 import { managedRuntimeModeCeilingMessage } from "@t3tools/contracts/managedPolicy";
@@ -1071,6 +1075,7 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "queued-message.promote-to-steer":
     case "queued-run.start":
     case "queue.resume":
+    case "queue.send-all":
     case "queued-run.reorder":
     case "queued-run.cancel":
     case "queued-run.edit":
@@ -8784,7 +8789,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     function* (
       command: Extract<
         OrchestrationV2Command,
-        { readonly type: "message.dispatch" | "queued-message.promote-to-steer" }
+        { readonly type: "message.dispatch" | "queued-message.promote-to-steer" | "queue.send-all" }
       >,
       text: string,
     ) {
@@ -8802,7 +8807,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const ensureSteeringMessage = Effect.fn("Orchestrator.ensureSteeringMessage")(function* (
     command: Extract<
       OrchestrationV2Command,
-      { readonly type: "message.dispatch" | "queued-message.promote-to-steer" }
+      { readonly type: "message.dispatch" | "queued-message.promote-to-steer" | "queue.send-all" }
     >,
     message: Pick<OrchestrationV2ConversationMessage, "text" | "attachments" | "context">,
   ) {
@@ -8831,7 +8836,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     function* (input: {
       readonly command: Extract<
         OrchestrationV2Command,
-        { readonly type: "message.dispatch" | "queued-message.promote-to-steer" | "run.interrupt" }
+        {
+          readonly type:
+            | "message.dispatch"
+            | "queued-message.promote-to-steer"
+            | "queue.send-all"
+            | "run.interrupt";
+        }
       >;
       readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
       readonly run: OrchestrationV2Run;
@@ -8869,7 +8880,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const dispatchSteerIntoRun = Effect.fn("Orchestrator.dispatchSteerIntoRun")(function* (input: {
     readonly command: Extract<
       OrchestrationV2Command,
-      { readonly type: "message.dispatch" | "queued-message.promote-to-steer" }
+      { readonly type: "message.dispatch" | "queued-message.promote-to-steer" | "queue.send-all" }
     >;
     readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
     readonly effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>;
@@ -9107,7 +9118,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           type: "user_message",
           messageId: input.messageId,
           inputIntent:
-            input.command.type === "queued-message.promote-to-steer"
+            input.command.type === "queued-message.promote-to-steer" ||
+            input.command.type === "queue.send-all"
               ? "promoted_queued_to_steer"
               : "steer",
           text: input.text,
@@ -16797,7 +16809,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const ensureQueueProviderAvailable = Effect.fnUntraced(function* (
     command: Extract<
       OrchestrationV2Command,
-      { readonly type: "queue.resume" | "queued-run.start" | "queued-message.promote-to-steer" }
+      {
+        readonly type:
+          | "queue.resume"
+          | "queue.send-all"
+          | "queued-run.start"
+          | "queued-message.promote-to-steer";
+      }
     >,
     { thread, runs }: Pick<OrchestrationV2ThreadProjection, "thread" | "runs">,
     instanceId: ProviderInstanceId,
@@ -17278,6 +17296,392 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ...(askingSession === undefined ? {} : { askingProviderThreadId: askingSession.id }),
       forceRestart: false,
     });
+  });
+
+  const dispatchQueueSendAll = Effect.fn("Orchestrator.dispatchQueueSendAll")(function* (
+    command: Extract<OrchestrationV2Command, { readonly type: "queue.send-all" }>,
+    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+    startsQueuedRun: Ref.Ref<boolean>,
+  ) {
+    const loadRecords = () =>
+      loadProjectionForCommand(
+        command,
+        [
+          "runs",
+          "nodes",
+          "attempts",
+          "messages",
+          "providerThreads",
+          "providerTurns",
+          "providerSessions",
+          "turnItems",
+          "runtimeRequests",
+          "subagents",
+        ],
+        {
+          turnItemTypes: ["user_message"],
+          messageRoles: ["user"],
+          omitSettledLeafNodes: true,
+          omitSettledSubagents: true,
+        },
+      );
+    const projection = yield* loadRecords();
+    if (projection.thread.archivedAt !== null || projection.thread.deletedAt !== null) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: `Thread ${command.threadId} is not active.`,
+      });
+    }
+    const userQueued = queuedRunsInDeliveryOrder(projection).filter(
+      (run) => !isAutomaticCompletionRun(projection, run),
+    );
+    if (userQueued.length === 0) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "No queued messages to send.",
+      });
+    }
+
+    const resolveEntry = (run: OrchestrationV2Run) => {
+      const rootNode =
+        run.rootNodeId === null
+          ? undefined
+          : projection.nodes.find((candidate) => candidate.id === run.rootNodeId);
+      const attempt =
+        run.activeAttemptId === null
+          ? undefined
+          : projection.attempts.find((candidate) => candidate.id === run.activeAttemptId);
+      const message = projection.messages.find((candidate) => candidate.id === run.userMessageId);
+      if (rootNode === undefined || attempt === undefined || message === undefined) {
+        return undefined;
+      }
+      return { run, rootNode, attempt, message };
+    };
+    const isCombinable = (entry: {
+      readonly run: OrchestrationV2Run;
+      readonly message: OrchestrationV2ConversationMessage;
+    }) =>
+      entry.run.freshContext !== true &&
+      entry.run.outputSchema === undefined &&
+      entry.message.context?.guest === undefined &&
+      entry.message.askingProviderThreadId === undefined &&
+      parseGoalCommand(entry.message) === null &&
+      !isSlashCommand(entry.message);
+
+    const first = resolveEntry(userQueued[0]!);
+    if (first === undefined) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: `Queued run ${userQueued[0]!.id} is missing message or execution state.`,
+      });
+    }
+
+    // Build a combinable batch starting at index 0 while preserving delivery order.
+    const batch: Array<NonNullable<ReturnType<typeof resolveEntry>>> = [first];
+    if (isCombinable(first)) {
+      let textLength = expandAssistantCitationsForProvider(first.message.text).length;
+      const seenContextIds = new Set(
+        (first.message.context?.records ?? []).map((record) => record.contextId),
+      );
+      for (const candidateRun of userQueued.slice(1)) {
+        const candidate = resolveEntry(candidateRun);
+        if (candidate === undefined || !isCombinable(candidate)) break;
+        const nextTextLength =
+          textLength + 2 + expandAssistantCitationsForProvider(candidate.message.text).length;
+        if (nextTextLength > PROVIDER_SEND_TURN_MAX_INPUT_CHARS) break;
+        const candidateRecords = candidate.message.context?.records ?? [];
+        const newRecordCount = candidateRecords.filter(
+          (record) => !seenContextIds.has(record.contextId),
+        ).length;
+        if (seenContextIds.size + newRecordCount > COMPOSER_CONTEXT_MAX_RECORDS) break;
+        textLength = nextTextLength;
+        for (const record of candidateRecords) seenContextIds.add(record.contextId);
+        batch.push(candidate);
+      }
+    }
+
+    const combinedText =
+      batch.length === 1
+        ? first.message.text
+        : batch
+            .map((entry) => entry.message.text.trim())
+            .filter((text) => text.length > 0)
+            .join("\n\n");
+    const combinedAttachments =
+      batch.length === 1
+        ? first.message.attachments
+        : batch.flatMap((entry) => entry.message.attachments);
+    const mergedRecords: Array<OrchestrationMessageContext["records"][number]> = [];
+    const mergedContextIds = new Set<string>();
+    for (const entry of batch) {
+      for (const record of entry.message.context?.records ?? []) {
+        if (mergedContextIds.has(record.contextId)) continue;
+        mergedContextIds.add(record.contextId);
+        mergedRecords.push(record);
+      }
+    }
+    const combinedContext: OrchestrationMessageContext | undefined =
+      batch.length === 1
+        ? first.message.context
+        : mergedRecords.length > 0
+          ? { version: 1, records: mergedRecords }
+          : undefined;
+
+    const now = yield* DateTime.now;
+    const emitEvent = emit(events, command);
+    const modelSelection = queuedRunModelSelection(projection, first.run);
+    const activeRun = projection.runs.find(isActiveRun);
+    const activeMessage =
+      activeRun === undefined
+        ? undefined
+        : projection.messages.find((message) => message.id === activeRun.userMessageId);
+    const activeIsCompaction =
+      activeMessage !== undefined && isCompactionCommandMessage(activeMessage);
+
+    const cancelEntry = Effect.fn("Orchestrator.dispatchQueueSendAll.cancelEntry")(function* (
+      entry: NonNullable<ReturnType<typeof resolveEntry>>,
+      updatedRun?: OrchestrationV2Run,
+    ) {
+      yield* emitEvent({
+        type: "run.updated",
+        threadId: command.threadId,
+        runId: entry.run.id,
+        nodeId: entry.rootNode.id,
+        providerInstanceId: entry.run.providerInstanceId,
+        occurredAt: now,
+        payload: {
+          ...(updatedRun ?? entry.run),
+          status: "cancelled",
+          completedAt: now,
+        },
+      });
+      yield* emitEvent({
+        type: "run-attempt.updated",
+        threadId: command.threadId,
+        runId: entry.run.id,
+        nodeId: entry.rootNode.id,
+        providerInstanceId: entry.run.providerInstanceId,
+        occurredAt: now,
+        payload: {
+          ...entry.attempt,
+          status: "cancelled",
+          completedAt: now,
+        },
+      });
+      yield* emitEvent({
+        type: "node.updated",
+        threadId: command.threadId,
+        runId: entry.run.id,
+        nodeId: entry.rootNode.id,
+        providerInstanceId: entry.run.providerInstanceId,
+        occurredAt: now,
+        payload: {
+          ...entry.rootNode,
+          status: "cancelled",
+          completedAt: now,
+        },
+      });
+    });
+
+    const rewriteFirstMessage = Effect.gen(function* () {
+      if (batch.length <= 1) return;
+      const updatedMessage = {
+        ...first.message,
+        text: combinedText,
+        attachments: combinedAttachments,
+        ...(combinedContext ? { context: combinedContext } : {}),
+        updatedAt: now,
+      };
+      yield* emitEvent({
+        type: "message.updated",
+        threadId: command.threadId,
+        runId: first.run.id,
+        nodeId: first.rootNode.id,
+        providerInstanceId: first.run.providerInstanceId,
+        occurredAt: now,
+        payload: updatedMessage,
+      });
+      const firstTurnItem = projection.turnItems.find(
+        (candidate) =>
+          candidate.type === "user_message" && candidate.messageId === first.message.id,
+      );
+      if (firstTurnItem !== undefined && firstTurnItem.type === "user_message") {
+        yield* emitEvent({
+          type: "turn-item.updated",
+          threadId: command.threadId,
+          runId: first.run.id,
+          nodeId: first.rootNode.id,
+          providerInstanceId: first.run.providerInstanceId,
+          occurredAt: now,
+          payload: {
+            ...firstTurnItem,
+            text: combinedText,
+            attachments: combinedAttachments,
+            ...(combinedContext ? { context: combinedContext } : {}),
+            updatedAt: now,
+          },
+        });
+      }
+      for (const entry of batch.slice(1)) {
+        yield* cancelEntry(entry);
+      }
+    });
+
+    // Case 1: Thread is idle or compacting — merge into the first queued run and start it.
+    if (activeRun === undefined || activeIsCompaction) {
+      yield* ensureQueueProviderAvailable(
+        command,
+        projection,
+        modelSelection.instanceId,
+        activeRun === undefined ? undefined : now,
+      );
+      if (worktreeSetupBlocksQueue(projection)) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: "Retry worktree setup or choose a workspace before resuming the queue.",
+        });
+      }
+      if (parseGoalCommand(first.message) !== null) {
+        yield* ensureGoalCommandSupported(command, first.message, modelSelection.instanceId);
+      }
+      yield* rewriteFirstMessage;
+      yield* Ref.set(startsQueuedRun, true);
+      if (activeIsCompaction && activeRun !== undefined) {
+        const stops = !(yield* stopReachedRun(command, command.threadId, activeRun.id));
+        return yield* stopRunForQueuedCommand({
+          command,
+          events,
+          effects,
+          projection,
+          queuedRun: { ...first.run, queueHeld: false },
+          releasesHold: first.run.queueHeld === true,
+          targetRunId: stops ? activeRun.id : undefined,
+          reason: "Skipped compaction to send queued messages",
+          now,
+        });
+      }
+      const cancelledIds = new Set(batch.slice(1).map((entry) => entry.run.id));
+      for (const run of projection.runs) {
+        if (run.status !== "queued" || cancelledIds.has(run.id)) continue;
+        yield* emitEvent({
+          type: "run.updated",
+          threadId: command.threadId,
+          runId: run.id,
+          ...(run.rootNodeId === null ? {} : { nodeId: run.rootNodeId }),
+          providerInstanceId: run.providerInstanceId,
+          occurredAt: now,
+          payload: { ...run, queueHeld: false },
+        });
+      }
+      return undefined;
+    }
+
+    // Case 2: Active run is live — check if the message can steer into it.
+    if (!isCombinable(first)) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "The first queued message can't steer into the active turn.",
+      });
+    }
+    const releaseHold = Effect.gen(function* () {
+      if (first.run.queueHeld !== true) return first.run;
+      yield* ensureQueueProviderAvailable(command, projection, modelSelection.instanceId, now);
+      if (worktreeSetupBlocksQueue(projection)) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: "Retry worktree setup or choose a workspace before resuming the queue.",
+        });
+      }
+      return { ...first.run, queueHeld: false };
+    });
+    const releaseHoldIfStartable = releaseHold.pipe(Effect.orElseSucceed(() => first.run));
+    const combinedMessage = {
+      text: combinedText,
+      attachments: combinedAttachments,
+      ...(combinedContext ? { context: combinedContext } : {}),
+    };
+    const isParked =
+      (activeRun.status === "preparing" ||
+        activeRun.status === "starting" ||
+        (activeRun.status === "running" &&
+          !projection.providerTurns.some(
+            (turn) => turn.runAttemptId === activeRun.activeAttemptId && turn.status === "running",
+          ))) &&
+      !(yield* stopReachedRun(command, command.threadId, activeRun.id));
+    if (isParked) {
+      if (yield* limitForbidsParkedSteer) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: "The current turn is not running yet. Try again once it is.",
+        });
+      }
+      yield* ensureSteeringMessage(command, combinedMessage);
+      const adapter = yield* providerAdapters
+        .get(activeRun.providerInstanceId)
+        .pipe(mapDispatchError(command));
+      const capabilities = yield* adapter.getCapabilities().pipe(mapDispatchError(command));
+      yield* commandPolicy
+        .decideSteeringExecution({
+          commandId: command.commandId,
+          threadId: command.threadId,
+          providerInstanceId: activeRun.providerInstanceId,
+          capabilities,
+        })
+        .pipe(mapDispatchError(command));
+      yield* rewriteFirstMessage;
+      yield* emitEvent({
+        type: "run.updated",
+        threadId: command.threadId,
+        runId: first.run.id,
+        nodeId: first.rootNode.id,
+        providerInstanceId: first.run.providerInstanceId,
+        occurredAt: now,
+        payload: { ...(yield* releaseHoldIfStartable), steerWhenReadyRunId: activeRun.id },
+      });
+      return undefined;
+    }
+
+    yield* ensureSteeringMessage(command, combinedMessage);
+    yield* cancelEntry(first, yield* releaseHoldIfStartable);
+    for (const entry of batch.slice(1)) {
+      yield* cancelEntry(entry);
+    }
+    yield* dispatchSteerIntoRun({
+      command,
+      events,
+      effects,
+      projection,
+      modelSelection,
+      targetRunId: activeRun.id,
+      messageId: first.message.id,
+      text: combinedText,
+      attachments: combinedAttachments,
+      ...(combinedContext ? { context: combinedContext } : {}),
+      createdBy: first.message.createdBy,
+      creationSource: first.message.creationSource,
+      ...(first.message.scheduledTaskId === undefined
+        ? {}
+        : { scheduledTaskId: first.message.scheduledTaskId }),
+      ...(first.message.senderThreadId === undefined
+        ? {}
+        : { senderThreadId: first.message.senderThreadId }),
+      ...(first.message.linkedSender === undefined
+        ? {}
+        : { linkedSender: first.message.linkedSender }),
+      ...(first.message.idleCompaction === undefined
+        ? {}
+        : { idleCompaction: first.message.idleCompaction }),
+      forceRestart: false,
+    });
+    return undefined;
   });
 
   const dispatchQueuedRunReorder = Effect.fn("Orchestrator.dispatchQueuedRunReorder")(function* (
@@ -19921,7 +20325,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     function* (input: {
       readonly command: Extract<
         OrchestrationV2Command,
-        { readonly type: "message.dispatch" | "queued-message.promote-to-steer" }
+        { readonly type: "message.dispatch" | "queued-message.promote-to-steer" | "queue.send-all" }
       >;
       readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
       readonly effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>;
@@ -22735,6 +23139,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           startsQueuedRun,
         );
         break;
+      case "queue.send-all":
+        cancelUnsettledEffects = yield* dispatchQueueSendAll(
+          command,
+          events,
+          effects,
+          startsQueuedRun,
+        );
+        break;
       case "queued-run.start":
       case "queue.resume": {
         const { thread, runs } = yield* loadProjectionForCommand(command, ["runs"], {
@@ -23043,6 +23455,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     if (
       command.type === "message.dispatch" ||
       command.type === "queued-message.promote-to-steer" ||
+      command.type === "queue.send-all" ||
       command.type === "thread.delete"
     ) {
       checkedSteers.delete(command.threadId);
@@ -23396,11 +23809,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         }),
       );
     }
-    if (command.type === "queued-message.promote-to-steer" && plan.startsQueuedRun === true) {
+    if (
+      (command.type === "queued-message.promote-to-steer" || command.type === "queue.send-all") &&
+      plan.startsQueuedRun === true
+    ) {
       yield* mapDispatchError(command)(
         startNextQueuedRun(command.threadId, {
           userStarted: true,
-          queuedRunId: command.queuedRunId,
+          ...(command.type === "queued-message.promote-to-steer"
+            ? { queuedRunId: command.queuedRunId }
+            : {}),
         }),
       );
     }
@@ -23412,7 +23830,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ((command.type === "message.dispatch" ||
         command.type === "queued-run.cancel" ||
         command.type === "run.interrupt" ||
-        command.type === "queued-message.promote-to-steer") &&
+        command.type === "queued-message.promote-to-steer" ||
+        command.type === "queue.send-all") &&
         committed.storedEvents.some(
           ({ event }) =>
             event.type === "subagent.updated" &&

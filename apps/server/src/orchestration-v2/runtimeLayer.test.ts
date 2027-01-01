@@ -8379,5 +8379,91 @@ it.layer(layerQueueResumeDisabledInstanceTest)(
         assert.equal(after.runs.find((run) => run.id === queuedRun.id)?.status, "queued");
       }),
     );
+
+    it.effect("combines and starts queued messages in delivery order on queue.send-all", () =>
+      Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const events = yield* EventSink.EventSinkV2;
+        const threadId = ThreadId.make("queue-send-all-thread");
+
+        yield* orchestrator.dispatch({
+          type: "thread.create",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make(`${threadId}:create`),
+          threadId,
+          projectId: queueResumeDisabledInstanceProjectId,
+          title: "Send all queued",
+          modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+        });
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make(`${threadId}:message:active`),
+          threadId,
+          messageId: MessageId.make(`${threadId}:message:active`),
+          text: "Active",
+          attachments: [],
+          dispatchMode: { type: "defer_start" },
+        });
+        for (const [index, text] of ["First", "Second", "Third"].entries()) {
+          yield* orchestrator.dispatch({
+            type: "message.dispatch",
+            createdBy: "user",
+            creationSource: "web",
+            commandId: CommandId.make(`${threadId}:message:queued:${index}`),
+            threadId,
+            messageId: MessageId.make(`${threadId}:message:queued:${index}`),
+            text,
+            attachments: [],
+            dispatchMode: { type: "queue_after_active" },
+          });
+        }
+
+        const before = yield* orchestrator.getThreadProjection(threadId);
+        const activeRun = before.runs.find((run) => run.status !== "queued")!;
+        const queuedRuns = before.runs.filter((run) => run.status === "queued");
+        assert.lengthOf(queuedRuns, 3);
+        const now = yield* DateTime.now;
+        yield* events.write({
+          events: [
+            ...queuedRuns.map((run, index) => ({
+              id: EventId.make(`${threadId}:hold:${index}`),
+              type: "run.updated" as const,
+              threadId,
+              runId: run.id,
+              occurredAt: now,
+              payload: { ...run, queueHeld: true },
+            })),
+            {
+              id: EventId.make(`${threadId}:active-interrupted`),
+              type: "run.updated" as const,
+              threadId,
+              runId: activeRun.id,
+              occurredAt: now,
+              payload: { ...activeRun, status: "interrupted" as const, completedAt: now },
+            },
+          ],
+        });
+
+        yield* orchestrator.dispatch({
+          type: "queue.send-all",
+          commandId: CommandId.make(`${threadId}:send-all`),
+          threadId,
+        });
+
+        const after = yield* orchestrator.getThreadProjection(threadId);
+        const firstRun = after.runs.find((run) => run.id === queuedRuns[0]!.id);
+        const firstMessage = after.messages.find((msg) => msg.id === firstRun?.userMessageId);
+        assert.equal(firstMessage?.text, "First\n\nSecond\n\nThird");
+        assert.equal(after.runs.find((run) => run.id === queuedRuns[1]!.id)?.status, "cancelled");
+        assert.equal(after.runs.find((run) => run.id === queuedRuns[2]!.id)?.status, "cancelled");
+      }),
+    );
   },
 );
