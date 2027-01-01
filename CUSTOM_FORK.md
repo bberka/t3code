@@ -78,6 +78,11 @@ Keep every change **as small as possible** so future rebases stay conflict-free.
 14. **`feat(web): separate subagent list with search and scroll pagination`**
     - `apps/web/src/components/chat/ThreadRelationshipsControl.tsx` (+ `ThreadSubagentsPanel.tsx`, `threadSubagentsPanel.logic.ts`, `ThreadRelationshipsControl.browser.test.tsx`): split **Subagents** into its own `ThreadDetailsSection` separate from **Lineage**, add a shared `matchesSubagentSearch` filter + search box in both the Thread Details section and right-side Subagents panel, and replace the 6-initial / `+ Show N more` button with loading 50 rows initially and auto-loading the next 50 on scroll near the bottom.
 
+15. **`feat(queue): add send-all command to combine and send queued messages`**
+    - `packages/contracts/src/orchestrationV2.ts`, `packages/client-runtime/src/{operations/commands.ts,state/threadCommands.ts}`: add `queue.send-all` command and `sendAllQueuedRuns`.
+    - `apps/server/src/orchestration-v2/Orchestrator.ts`, `apps/server/src/mcp/{McpHttpServer.ts,toolkits/thread/{tools,handlers}.ts}`, `packages/shared/src/t3McpToolPresentation.ts`: merge consecutive combinable queued runs in delivery order (cancelling the absorbed runs), start the first when idle/compacting or steer into the active run, and expose `t3_queue` action `send_all`.
+    - `apps/web/src/components/chat/QueuedRunsControl.tsx`, `apps/mobile/src/features/threads/ThreadQueueControl.tsx`, `apps/mobile-nitro/src/{state/threadRun.ts,features/thread/QueueSheet.tsx}` (+ web/mobile i18n catalogs): add **Send all** button when 2+ sendable messages are queued.
+
 ---
 
 ## Agent Runbook: "Sync fork to latest nightly and update my local install"
