@@ -3684,7 +3684,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         const canToggleUnread =
           !hasUnseenCompletion({ ...thread, lastVisitedAt }) &&
           (thread.lastVisitedAt === undefined || canOperate);
-        const groups = joinableGroups([thread]);
         // The menu item the user reads decides the action, also when the pop-out closes meanwhile.
         const wasPoppedOut = isThreadPoppedOut(threadRef);
         const clicked = await settlePromise(() =>
